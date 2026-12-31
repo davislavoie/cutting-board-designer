@@ -4,6 +4,7 @@ import { parseLen, fmtNum } from '../js/units.js';
 import { newDesign, normalize, strip, row, encode, decode, fromCbdjs, removePanel, SETTINGS } from '../js/model.js';
 import { layout, facePolys, area, slicesFrom, lengthFor } from '../js/geometry.js';
 import { cutList, packStock, steps } from '../js/cutlist.js';
+import { target, offset } from '../js/drag.js';
 import { gallery, fromStock, gridToDesign, readPhoto, homography, classics, STYLE_NAMES, vary } from '../js/create.js';
 
 const near = (a, b, e = 1e-6) => assert.ok(Math.abs(a - b) < e, `${a} vs ${b}`);
@@ -160,6 +161,15 @@ test('classics are clean; removing a panel keeps rows right', () => {
   for (const d of classics(newDesign())) { covers(d); assert.deepEqual(cutList(d).warnings, [], d.name); assert.ok(steps(d, cutList(d)).length >= 7); }
   const d = newDesign({ panels: [1, 2, 3].map(w => ({ thick: 1, strips: [strip('maple', w)] })), seq: [row(0), row(1), row(2)] });
   removePanel(d, 1); assert.deepEqual(d.seq.map(r => r.p), [0, 1]);
+});
+
+test('dragging: the landing spot, with items of different heights', () => {
+  const boxes = [50, 50, 200, 50, 50].map((h, i, a) => ({ h, top: a.slice(0, i).reduce((x, y) => x + y, 0) }));
+  assert.equal(target(boxes, 0, 20), 0); assert.equal(target(boxes, 0, 30), 1); assert.equal(target(boxes, 0, 1e4), 4);
+  assert.equal(target(boxes, 4, -26), 3); assert.equal(target(boxes, 4, -1e4), 0); assert.equal(target(boxes, 2, 30), 3); assert.equal(target(boxes, 2, -30), 1);
+  assert.equal(offset(boxes, 0, 2), 250); assert.equal(offset(boxes, 4, 2), -250); assert.equal(offset(boxes, 1, 1), 0);
+  // Resting exactly in its new place must not change the answer, or the list would flicker.
+  for (let f = 0; f < 5; f++) for (let t = 0; t < 5; t++) assert.equal(target(boxes, f, offset(boxes, f, t)), t);
 });
 
 // Never edit this link. If this test fails, people's saved boards no longer open.

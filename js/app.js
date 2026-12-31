@@ -5,6 +5,7 @@ import { layout, panelWidth, lengthFor } from './geometry.js';
 import { cutList, packStock, rowName, steps } from './cutlist.js';
 import { boardSvg, panelSvg, rowSvg, stockSvg, esc } from './render.js';
 import { parseLen, fmtNum, fmtLen, stepOf } from './units.js';
+import { dragList, dragging, slideSwap } from './drag.js';
 import { printHtml, bevel } from './print.js';
 
 const $ = s => document.querySelector(s);
@@ -334,7 +335,7 @@ const act = {
   pickWood(k) { pickWood(id => commit(d => { strips(d)[k].wood = id; }), strips(S.d)[k].wood); },
   picked(id) { close(); picked(id); },
   sap(k) { commit(d => { strips(d)[S.open].sap = k; }); },
-  moveStrip(by) { const to = S.open + +by; if (to < 0 || to >= strips(S.d).length) return; commit(d => move(strips(d), S.open, to)); S.open = to; },
+  moveStrip(by) { const to = S.open + +by; if (to < 0 || to >= strips(S.d).length) return; const from = S.open; commit(d => move(strips(d), from, to)); S.open = to; render(); slideSwap($('#panel .list'), from, to); },
   copyStrip() { commit(d => strips(d).splice(S.open + 1, 0, M.clone(strips(d)[S.open]))); S.open++; },
   delStrip() { commit(d => strips(d).splice(S.open, 1)); S.open = -1; },
   addStrip() { commit(d => { const a = strips(d), z = a.at(-1); a.push(M.strip((a.at(-2) || z).wood, (a.at(-2) || z).w)); }); },
@@ -367,7 +368,7 @@ const act = {
   nextPanel(k) { commit(d => { d.seq[k].p = (d.seq[k].p + 1) % d.panels.length; }); },
   turn(k) { commit(d => { d.seq[k].t = !d.seq[k].t; }); }, flip(k) { commit(d => { d.seq[k].f = !d.seq[k].f; }); },
   addRow() { if (S.d.seq.length >= M.MAX.rows) return; commit(d => d.seq.push({ ...d.seq.at(-1) })); },
-  moveRow(by) { const to = S.sel + +by; if (to < 0 || to >= S.d.seq.length) return; commit(d => move(d.seq, S.sel, to)); S.sel = to; },
+  moveRow(by) { const to = S.sel + +by; if (to < 0 || to >= S.d.seq.length) return; const from = S.sel; commit(d => move(d.seq, from, to)); S.sel = to; render(); slideSwap($('#panel .list'), from, to); },
   copyRow() { if (S.d.seq.length >= M.MAX.rows) return; commit(d => d.seq.splice(S.sel + 1, 0, { ...d.seq[S.sel] })); S.sel++; },
   delRow() { commit(d => d.seq.splice(S.sel, 1)); S.sel = -1; },
   units(k) { commit(d => { d.units = k; }); },
@@ -426,9 +427,9 @@ function theme() {
   document.documentElement.dataset.theme = dark ? 'dark' : 'light';
   $('meta[name=theme-color]').content = dark ? '#1d1c1a' : '#f3f2ef';
 }
-function drawBoard(c = cutList(S.d)) {
+function drawBoard(c = cutList(S.d), d = S.d) {
   const sel = S.tab === 'rows' && S.sel >= 0 ? c.layout.rows.flatMap((r, i) => (r.seq === S.sel ? [i] : [])) : [];
-  $('#view').innerHTML = boardSvg(S.d, { ...prefs.view, sel, layout: c.layout });
+  $('#view').innerHTML = boardSvg(d, { ...prefs.view, sel, layout: c.layout });
   const bad = c.warnings.filter(w => w.bad).length;
   $('#stats').innerHTML = `<b>${f(c.width)} x ${f(c.length)}${U() === 'mm' ? ' mm' : '"'}</b><span>${c.layout.rows.length} rows</span><span>${c.weight.toFixed(1)} lb</span>${c.warnings.length ? `<button class="${bad ? 'bad' : 'warn'}" data-act="tab" data-arg="cut">${c.warnings.length} to check</button>` : ''}`;
 }
@@ -436,6 +437,7 @@ let queued;
 const later = () => { queued ??= setTimeout(render); };     // after the browser has moved the focus to the next field
 function render() {
   clearTimeout(queued); queued = undefined;
+  if (dragging()) return;                                   // the drop redraws; replacing the list now would drop the item
   const c = cutList(S.d), k = document.activeElement?.dataset?.k, v = prefs.view;
   $('#app').dataset.tab = S.tab; $('#app').dataset.sub = S.sub;
   $('#top').innerHTML = `<button class="title" data-act="boards"><b>${esc(S.d.name)}</b>${ic('down')}</button><span class="grow"></span>${btn('undo', 'undo', 'Undo', '', S.undo.length ? '' : 'off')}${btn('redo', 'redo', 'Redo', '', S.redo.length ? '' : 'off')}${btn('share', 'share', 'Share')}${btn('menu', 'menu', 'Menu')}`;
@@ -478,7 +480,7 @@ document.addEventListener('keydown', e => {
 let drag;
 document.addEventListener('pointerdown', e => {
   const g = e.target.closest('[data-drag]');
-  if (g) { e.preventDefault(); const li = g.closest('li'); drag = { kind: 'list', li, from: +g.dataset.drag, y: e.clientY, items: [...li.parentNode.children], to: +g.dataset.drag }; li.classList.add('drag'); return; }
+  if (g) { e.preventDefault(); return sortList(e, g.closest('li')); }
   if (e.target.closest('#paint')) { e.preventDefault(); drag = { kind: 'paint' }; return paint(e); }
   if (e.target.dataset?.corner) { e.preventDefault(); drag = { kind: 'corner', i: +e.target.dataset.corner }; }
 });
@@ -495,22 +497,27 @@ document.addEventListener('pointermove', e => {
     m.corners[drag.i] = [lim((e.clientX - b.left) / b.width) * m.photo.w, lim((e.clientY - b.top) / b.height) * m.photo.h];
     $('#corners').outerHTML = cornersSvg(); return;
   }
-  drag.li.style.transform = `translateY(${e.clientY - drag.y}px)`;
-  let to = 0;
-  drag.items.forEach((x, i) => { if (i === drag.from) return; const r = x.getBoundingClientRect(); if (e.clientY > r.top + r.height / 2) to++; x.classList.remove('over', 'under'); });
-  drag.to = to;
-  const mark = drag.items.filter(x => x !== drag.li);
-  if (to < mark.length) mark[to].classList.add('over'); else mark.at(-1)?.classList.add('under');
 });
-function drop(e) {
-  if (!drag) return;
-  const g = drag; drag = null;
-  if (g.kind !== 'list') return;
-  if (g.to === g.from || e.type === 'pointercancel') return render();
-  const rows = g.li.closest('.rows');
-  commit(d => move(rows ? d.seq : strips(d), g.from, g.to)); S.open = -1; S.sel = -1;
-}
+const drop = () => { drag = null; };
 document.addEventListener('pointerup', drop); document.addEventListener('pointercancel', drop);
+/** Drag a strip or a row. The board follows along while the finger is still down. */
+function sortList(e, li) {
+  const rows = !!li.closest('.rows'), list = d => (rows ? d.seq : strips(d)), key = rows ? 'sel' : 'open';
+  // The open item stays open wherever it ends up.
+  const follow = (i, from, to) => (i === from ? to : i > from && i <= to ? i - 1 : i < from && i >= to ? i + 1 : i);
+  dragList(e, li, $('#panel'), {
+    onShift(from, to) {
+      clearTimeout(sortList.t);
+      sortList.t = setTimeout(() => { let d = M.clone(S.d); move(list(d), from, to); d = M.normalize(d); drawBoard(cutList(d), d);
+        if (!rows) $('.strip-map').innerHTML = panelSvg(d, S.panel, { sel: S.open < 0 ? -1 : follow(S.open, from, to) }); });
+    },
+    onDrop(from, to) {
+      clearTimeout(sortList.t);
+      if (to !== from) { commit(d => move(list(d), from, to)); if (S[key] >= 0) S[key] = follow(S[key], from, to); }
+      render();
+    },
+  });
+}
 document.addEventListener('dragstart', e => e.preventDefault());
 
 // ---- start ----

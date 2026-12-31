@@ -21,8 +21,15 @@ for(const [n,o] of [['phone',phone],['desk',desk]]){
   // drag strip 1 below strip 3
   const g=await p.locator('#strips li:nth-child(1) .grip').boundingBox(), t=await p.locator('#strips li:nth-child(3)').boundingBox();
   const before=await p.locator('#strips li:nth-child(1) input').inputValue();
-  await p.mouse.move(g.x+10,g.y+20);await p.mouse.down();await p.mouse.move(g.x+10,t.y+40,{steps:5});await p.mouse.up();await p.waitForTimeout(80);
-  ok(await p.locator('#strips li:nth-child(3) input').inputValue()===before,n+' drag');
+  const names=()=>p.locator('#strips li input').evaluateAll(a=>a.map(x=>x.value).join()), pose=i=>p.locator(`#strips li:nth-child(${i})`).evaluate(x=>{const c=getComputedStyle(x);return{y:parseFloat((c.translate.split(' ')[1])||0),o:+c.opacity}});
+  const order=await names(), art=await face(p); await p.mouse.move(g.x+10,g.y+20);await p.mouse.down();await p.mouse.move(g.x+10,t.y+40,{steps:8});
+  await p.waitForTimeout(70); const mid=await pose(2); await p.waitForTimeout(450); const rest=await pose(2), held=await pose(1);
+  ok(mid.y<0&&mid.y>rest.y,n+' neighbor glides '+mid.y); ok(rest.y===-(await p.locator('#strips li:nth-child(1)').evaluate(x=>x.offsetHeight)),n+' neighbor rests '+rest.y); ok(held.o<.8,n+' see-through'); ok(await face(p)!==art,n+' live preview'); if(n==='phone')await p.screenshot({path:'/w/drag.png'});
+  await p.keyboard.press('Escape'); await p.waitForTimeout(400); await p.mouse.up(); ok(await names()===order&&await face(p)===art,n+' cancel puts it back');
+  await p.mouse.move(g.x+10,g.y+20);await p.mouse.down();await p.mouse.move(g.x+10,t.y+40,{steps:5});await p.mouse.up();
+  await p.waitForTimeout(450);
+  ok(await p.locator('#strips li:nth-child(3) input').inputValue()===before,n+' drag'); ok(await p.locator('.sorting').count()===0,n+' settled');
+  await p.click('#strips li:nth-child(2) [data-act=strip]'); await p.waitForTimeout(60); await p.click('[data-act=moveStrip][data-arg="1"]'); ok(await p.locator('#strips li:nth-child(3).on').count()===1,n+' down button'); await p.waitForTimeout(350); await p.click('#strips li.on [data-act=strip]');
   await tab(p,'rows'); for(const x of ['alt','altturn','block','flip','both','brick','random','turn']){await p.click(`[data-act=preset][data-arg=${x}]`);}
   await p.click('[data-act=preset][data-arg=altturn]'); await p.click('[data-act=mode][data-arg=custom]'); await p.click('.rows li:nth-child(2) [data-act=flip]');
   await p.waitForTimeout(80); {const bb=await p.locator('#view svg').boundingBox(); await p.mouse.click(bb.x+bb.width/2,bb.y+bb.height*.3);} await p.waitForTimeout(80); ok(await p.locator('.rows li.on').count()===1,n+' tap row');
@@ -40,7 +47,7 @@ for(const [n,o] of [['phone',phone],['desk',desk]]){
   await tab(q,'board'); await q.fill('[data-k=name]','Fast'); await q.keyboard.press('Enter'); await q.waitForTimeout(20); await q.reload(); await q.waitForSelector('#view svg'); ok(await q.locator('.title b').innerText()==='Fast',n+' quick reload');
   await p.click('[data-act=share]');await p.waitForTimeout(300); ok(await p.locator('text=Link checked').count()===1,n+' share'); await p.click('#sheet [data-act=close]');
   // undo to the start and back
-  for(let i=0;i<60;i++)await p.click('#top [data-act=undo]'); ok(/12 1\/2 x 17/.test(await stats(p)),n+' undo '+await stats(p)); for(let i=0;i<60;i++)await p.click('#top [data-act=redo]'); ok(await face(p)===f1,n+' redo');
+  for(let i=0;i<70;i++)await p.click('#top [data-act=undo]'); ok(/12 1\/2 x 17/.test(await stats(p)),n+' undo '+await stats(p)); for(let i=0;i<70;i++)await p.click('#top [data-act=redo]'); ok(await face(p)===f1,n+' redo');
   // ideas
   await tab(p,'ideas'); await p.click('[data-act=sub][data-arg=random]'); ok(await p.locator('.gallery svg').count()===12,n+' ideas');
   await p.click('.gallery button:nth-child(3)'); await p.click('[data-act=boards]'); ok(await p.locator('.boards > div').count()===2,n+' own board kept'); if(n==='phone')await p.screenshot({path:'/w/boards.png'}); await p.click('#sheet [data-act=close]');
