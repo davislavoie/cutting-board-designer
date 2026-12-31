@@ -2,14 +2,13 @@
 First full version built 31 Dec 2026. All tests pass. Rules: `CLAUDE.md`. Design and background: `docs/plan.md`.
 
 ## State
-- Committed locally on `main`. Not pushed: the GitHub repo `davislavoie/cutting-board-designer` did not exist yet when checked.
+- Public repo: `davislavoie/cutting-board-designer`, branch `main`. Commits here use Davis's GitHub noreply address (set in this repo's git config); keep it that way.
 - Not online yet, and not tried on a real iPhone or a real printer (tested in Chromium only).
 
 ## Next steps
-1. When the repo exists: `git remote add origin git@github.com:davislavoie/cutting-board-designer.git`, push `main`.
-2. Davis turns on Pages: repo Settings > Pages > Deploy from a branch > `main`, `/ (root)`. Address: https://davislavoie.github.io/cutting-board-designer/
-3. Open the live site on a phone: check the link round trip, printing to PDF, and a photo import.
-4. Davis picks a license (none in the repo yet; no CBDJS code was copied, so any is possible).
+1. Davis turns on Pages: repo Settings > Pages > Deploy from a branch > `main`, `/ (root)`. Address: https://davislavoie.github.io/cutting-board-designer/
+2. Open the live site on a phone: check the link round trip, printing to PDF, and a photo import.
+3. Davis picks a license (none in the repo yet; no CBDJS code was copied, so any is possible).
 
 ## Code map
 - `js/model.js` design data, checks on outside input, links. `geometry.js` shapes. `cutlist.js` cut list, steps, fitting strips on boards.
