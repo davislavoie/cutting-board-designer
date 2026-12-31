@@ -57,6 +57,8 @@ for(const [n,o] of [['phone',phone],['desk',desk]]){
   await p.screenshot({path:`/w/${n}-ideas.png`}); await tab(p,'cut'); await p.waitForTimeout(100); await p.screenshot({path:`/w/${n}-cut.png`});
   await tab(p,'strips'); if(n==='desk'){await p.click('[data-act=view][data-arg=three]')} await p.click('#strips li:nth-child(2) [data-act=strip]'); await p.waitForTimeout(200); await p.screenshot({path:`/w/${n}-strips.png`});
   await tab(p,'rows'); await p.waitForTimeout(100); if(n==='phone')await p.screenshot({path:`/w/${n}-rows.png`});
+  // the end of every tab can be scrolled clear of the floating tab bar
+  if(n==='phone')for(const t of ['strips','rows','board','ideas','cut']){await tab(p,t);const gap=await p.evaluate(()=>{const a=document.querySelector('#panel');a.scrollTop=1e6;return document.querySelector('#nav').getBoundingClientRect().top-a.lastElementChild.getBoundingClientRect().bottom});ok(gap>=8,'phone '+t+' end hidden '+gap)}
   // sideways overflow
   for(const t of ['strips','rows','board','ideas','cut']){await tab(p,t); const w=await p.evaluate(()=>[document.querySelector('#panel').scrollWidth-document.querySelector('#panel').clientWidth,document.documentElement.scrollWidth-innerWidth]); ok(w[0]<=0&&w[1]<=0,`${n} ${t} overflow ${w}`);}
   // import: paint and photo

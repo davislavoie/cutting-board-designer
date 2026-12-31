@@ -32,6 +32,14 @@ const ICON = {
   grid: 'M4 4h16v16H4zM4 10h16M4 15h16M10 4v16M15 4v16', turn: 'M20 11a8 8 0 1 0-2 6M20 5v6h-6', print: 'M7 9V4h10v5M7 17H4V9h16v8h-3M7 14h10v6H7z', folder: 'M4 6h6l2 2h8v11H4z', image: 'M4 5h16v14H4zM4 16l5-5 4 4 3-3 4 4M15 9h.01', dice: 'M5 5h14v14H5zM9 9h.01M15 15h.01M15 9h.01M9 15h.01', check: 'M5 12l5 5 9-10',
 };
 const ic = k => `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="${ICON[k]}"/></svg>`;
+// Tab icons: rounded shapes, outlined when idle and filled when selected. "cut" parts stay see-through in the filled one.
+const NAV = {
+  strips: '<rect class="bar" x="3.3" y="3.6" width="4.2" height="16.8" rx="1.700"/><rect class="bar" x="9.9" y="3.6" width="4.2" height="16.8" rx="1.700"/><rect class="bar" x="16.5" y="3.6" width="4.2" height="16.8" rx="1.700"/>',
+  rows: '<rect class="bar" x="3.6" y="3.3" width="16.8" height="4.2" rx="1.700"/><rect class="bar" x="3.6" y="9.9" width="16.8" height="4.2" rx="1.700"/><rect class="bar" x="3.6" y="16.5" width="16.8" height="4.2" rx="1.700"/>',
+  board: '<rect x="4.300" y="2.800" width="15.400" height="18.400" rx="4.600"/><path class="cut" d="M10 6.800h4"/>',
+  ideas: '<path d="M10.300 5c.500 0 .800.300 1 .800l1.200 3.300c.200.600.600 1 1.200 1.200l3.300 1.200c1 .400 1 1.700 0 2l-3.300 1.200c-.600.200-1 .600-1.200 1.200l-1.200 3.300c-.400 1-1.700 1-2 0l-1.200-3.300c-.200-.600-.600-1-1.200-1.200l-3.300-1.200c-1-.300-1-1.600 0-2l3.300-1.200c.600-.200 1-.600 1.200-1.200l1.200-3.300c.200-.500.500-.800 1-.800z"/><path d="M18.600 3v4.400M16.400 5.200h4.400"/>',
+  cut: '<circle class="bar" cx="5.800" cy="6" r="2.100"/><circle class="bar" cx="5.800" cy="12" r="2.100"/><circle class="bar" cx="5.800" cy="18" r="2.100"/><path d="M11.800 6h8.400M11.800 12h8.400M11.800 18h8.400"/>',
+};
 const TABS = [['strips', 'Strips'], ['rows', 'Rows'], ['board', 'Board'], ['ideas', 'Ideas'], ['cut', 'Cut list']];
 
 // ---- state ----
@@ -441,7 +449,9 @@ function render() {
   const c = cutList(S.d), k = document.activeElement?.dataset?.k, v = prefs.view;
   $('#app').dataset.tab = S.tab; $('#app').dataset.sub = S.sub;
   $('#top').innerHTML = `<button class="title" data-act="boards"><b>${esc(S.d.name)}</b>${ic('down')}</button><span class="grow"></span>${btn('undo', 'undo', 'Undo', '', S.undo.length ? '' : 'off')}${btn('redo', 'redo', 'Redo', '', S.redo.length ? '' : 'off')}${btn('share', 'share', 'Share')}${btn('menu', 'menu', 'Menu')}`;
-  $('#nav').innerHTML = TABS.map(([t, n]) => `<button data-act="tab" data-arg="${t}" ${t === S.tab ? 'aria-current="page"' : ''}>${ic(t)}<span>${n}</span></button>`).join('');
+  if (!$('#nav').firstChild) $('#nav').innerHTML = TABS.map(([t, n]) => `<button data-act="tab" data-arg="${t}"><svg viewBox="0 0 24 24" aria-hidden="true">${NAV[t]}</svg><span>${n}</span></button>`).join('');
+  // Kept on the page rather than redrawn, so the highlight can slide.
+  [...$('#nav').children].forEach((b, i) => { if (b.dataset.arg === S.tab) { b.setAttribute('aria-current', 'page'); $('#nav').style.setProperty('--i', i); } else b.removeAttribute('aria-current'); });
   $('#tools').innerHTML = [['three', 'cube', '3D view'], ['grain', 'grain', 'Wood grain'], ['lines', 'grid', 'Glue lines'], ['rotate', 'turn', 'Rotate the view']].map(([a, i, n]) => `<button class="icon-btn" data-act="view" data-arg="${a}" aria-pressed="${v[a]}" aria-label="${n}" title="${n}">${ic(i)}</button>`).join('');
   drawBoard(c);
   const top = $('#panel').scrollTop;

@@ -23,5 +23,6 @@ First full version built 31 Dec 2026. All tests pass. Rules: `CLAUDE.md`. Design
 - Links must always work (CBDJS lost Davis's boards). Checksum in every link, damaged ones are refused with a message, and a frozen link in the tests must never be edited. Adding fields is fine if `normalize()` gives old links a default.
 - An idea never overwrites a board that was worked on; it becomes a new board.
 - Reordering follows Apple's guidelines (Davis asked): the item sticks to the finger and is see-through, neighbors glide, edges scroll, cancel slides back, Reduce Motion is respected. `render()` waits while a drag is on.
+- Phone tab bar: floating glass capsule matching Track Map's `bottom-tabs` branch (Davis asked for the iOS look): outlined icons that fill when selected, sliding highlight. The page scrolls under it, so `#panel` has bottom padding. Glass is 90% solid because Chromium's blur leaks on a bar this thin.
 - Prices are left out of links.
 - Not built: angled patterns from a photo, automatic block count in photos, cutting and re-gluing a finished end-grain board.

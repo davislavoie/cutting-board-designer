@@ -23,7 +23,7 @@ export function dragList(e, li, scroller, { onShift, onDrop }) {
   const boxes = items.map(x => ({ top: x.offsetTop, h: x.offsetHeight }));
   const g = now = { id: e.pointerId, y0: e.clientY, y: e.clientY, scroll0: scroller.scrollTop, to: from, lifted: false, landing: null };
   const last = boxes.at(-1), min = -boxes[from].top, max = last.top + last.h - boxes[from].top - boxes[from].h;
-  const view = scroller.getBoundingClientRect();
+  const view = scroller.getBoundingClientRect(), covered = parseFloat(getComputedStyle(scroller).scrollPaddingBottom) || 0;   // the part under the tab bar
   // Past either end the item still follows, but with growing resistance.
   const soft = v => { const over = v < min ? v - min : v > max ? v - max : 0; return over ? v - over + Math.sign(over) * 26 * (1 - 1 / (Math.abs(over) / 60 + 1)) : v; };
 
@@ -43,7 +43,7 @@ export function dragList(e, li, scroller, { onShift, onDrop }) {
   const frame = () => {
     if (now !== g || g.landing) return;
     if (g.lifted) {
-      const up = Math.max(0, view.top + EDGE - g.y), down = Math.max(0, g.y - (view.bottom - EDGE));
+      const up = Math.max(0, view.top + EDGE - g.y), down = Math.max(0, g.y - (view.bottom - covered - EDGE));
       if (up || down) scroller.scrollTop += (Math.min(EDGE, down) - Math.min(EDGE, up)) * 0.2;
       place();
     }
