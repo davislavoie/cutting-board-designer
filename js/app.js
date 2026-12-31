@@ -1,0 +1,536 @@
+import * as M from './model.js';
+import * as C from './create.js';
+import * as store from './store.js';
+import { layout, panelWidth, lengthFor } from './geometry.js';
+import { cutList, packStock, rowName, steps } from './cutlist.js';
+import { boardSvg, panelSvg, rowSvg, stockSvg, esc } from './render.js';
+import { parseLen, fmtNum, fmtLen, stepOf } from './units.js';
+import { printHtml, bevel } from './print.js';
+
+const $ = s => document.querySelector(s);
+const prefs = { theme: 'auto', view: { three: false, grain: true, lines: false, rotate: false }, ...store.get('prefs', {}) };
+const S = {
+  id: null, d: null, idea: true, undo: [], redo: [], tab: 'strips', panel: 0, open: -1, sel: -1,
+  sub: 'random', ideas: [], seed: Math.floor(Math.random() * 1e9),
+  gen: { style: 'any', width: 12, length: 18, woods: ['maple', 'walnut', 'cherry'], lock: {}, ...store.get('gen', {}) },
+  stock: cleanStock(store.get('stock', [])),
+  imp: null, link: '',
+};
+function cleanStock(a) {
+  const ok = (v, def, hi) => (Number.isFinite(+v) && +v > 0 ? Math.min(+v, hi) : def);
+  return (Array.isArray(a) ? a : []).filter(s => s && typeof s.wood === 'string').map(s => ({ wood: s.wood, thick: ok(s.thick, 1, 12), width: ok(s.width, 6, 48), length: ok(s.length, 36, 240), qty: Math.round(ok(s.qty, 1, 50)) }));
+}
+
+// ---- icons ----
+const ICON = {
+  strips: 'M5 4v16M10 4v16M14 4v16M19 4v16', rows: 'M4 5h16M4 10h16M4 14h16M4 19h16', board: 'M7 4h10a3 3 0 0 1 3 3v10a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3V7a3 3 0 0 1 3-3zM4 12h16M12 4v16',
+  ideas: 'M12 3l2 6 6 2-6 2-2 6-2-6-6-2 6-2zM19 16v5M16.500 18.500h5', cut: 'M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01',
+  undo: 'M9 7L4 12l5 5M4 12h10a6 6 0 0 1 6 6', redo: 'M15 7l5 5-5 5M20 12H10a6 6 0 0 0-6 6', menu: 'M5 12h.01M12 12h.01M19 12h.01', share: 'M12 15V4M8 7.500l4-4 4 4M5 12v7h14v-7',
+  plus: 'M12 5v14M5 12h14', minus: 'M5 12h14', x: 'M6 6l12 12M18 6L6 18', up: 'M6 15l6-6 6 6', down: 'M6 9l6 6 6-6', copy: 'M9 9h11v11H9zM5 15H4V4h11v1', trash: 'M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13',
+  grip: 'M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01', cube: 'M12 3l8 4.500v9L12 21l-8-4.500v-9zM4 7.500l8 4.500 8-4.500M12 12v9', grain: 'M4 20a16 16 0 0 1 16-16M4 14A10 10 0 0 1 14 4M4 9a5 5 0 0 0 5-5M10 20A10 10 0 0 1 20 10M16 20a4 4 0 0 1 4-4',
+  grid: 'M4 4h16v16H4zM4 10h16M4 15h16M10 4v16M15 4v16', turn: 'M20 11a8 8 0 1 0-2 6M20 5v6h-6', print: 'M7 9V4h10v5M7 17H4V9h16v8h-3M7 14h10v6H7z', folder: 'M4 6h6l2 2h8v11H4z', image: 'M4 5h16v14H4zM4 16l5-5 4 4 3-3 4 4M15 9h.01', dice: 'M5 5h14v14H5zM9 9h.01M15 15h.01M15 9h.01M9 15h.01', check: 'M5 12l5 5 9-10',
+};
+const ic = k => `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="${ICON[k]}"/></svg>`;
+const TABS = [['strips', 'Strips'], ['rows', 'Rows'], ['board', 'Board'], ['ideas', 'Ideas'], ['cut', 'Cut list']];
+
+// ---- state ----
+const U = () => S.d.units, f = v => fmtNum(v, U()), l = v => fmtLen(v, U());
+const wood = id => S.d.woods.find(w => w.id === id) || S.d.woods[0];
+const snapshot = () => ({ id: S.id, idea: S.idea, d: M.clone(S.d) });
+
+function clampSel() {
+  S.panel = Math.min(S.panel, S.d.panels.length - 1);
+  if (S.open >= S.d.panels[S.panel].strips.length) S.open = -1;
+  if (S.sel >= S.d.seq.length) S.sel = -1;
+}
+/** Every change goes through here: undo, checks, saving, link, redraw. */
+function commit(change) {
+  S.undo.push(snapshot()); if (S.undo.length > 100) S.undo.shift();
+  S.redo = []; S.idea = false;
+  const next = M.clone(S.d); change(next); S.d = M.normalize(next);
+  saved(); later();
+}
+function saved() {
+  clampSel();
+  if (!store.save(S.id, S.d, S.idea)) toast('This browser is not saving. Keep the link to this board.');
+  store.set('current', S.id);
+  clearTimeout(saved.t); saved.t = setTimeout(writeLink, 250);
+}
+async function writeLink() {
+  const id = S.id, code = await M.encode(S.d);
+  if (id !== S.id) return;
+  S.link = code;
+  history.replaceState(null, '', '#d=' + code);
+  try { sessionStorage.setItem('cbd.tab', JSON.stringify({ id, code })); } catch { /* storage is off */ }
+}
+const fullLink = code => location.origin + location.pathname + '#d=' + code;
+function step(from, to) {
+  if (!from.length) return;
+  to.push(snapshot());
+  const p = from.pop();
+  if (p.id !== S.id && S.idea) store.remove(S.id);     // leaving an untouched idea: don't keep it in the list
+  Object.assign(S, p); saved(); render();
+}
+function open(d, id = store.newId(), idea = false) { S.undo = []; S.redo = []; Object.assign(S, { d, id, idea, panel: 0, open: -1, sel: -1 }); saved(); render(); }
+/** Use an idea. A board you worked on is kept as it was; the idea becomes a new one. */
+function useIdea(d) {
+  S.undo.push(snapshot()); S.redo = [];
+  if (!S.idea) S.id = store.newId();
+  Object.assign(S, { d: M.normalize({ ...d, woods: S.d.woods, settings: S.d.settings, units: U() }), idea: true, panel: 0, open: -1, sel: -1 });
+  saved(); render();
+}
+
+// ---- small pieces ----
+let toastT;
+function toast(text, action) {
+  $('#toast').innerHTML = `<span>${esc(text)}</span>${action ? `<button data-act="${action[1]}">${action[0]}</button>` : ''}`;
+  $('#toast').classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => $('#toast').classList.remove('on'), 4200);
+}
+const btn = (act, icon, label, arg = '', cls = '') => `<button class="icon-btn ${cls}" data-act="${act}" data-arg="${arg}" aria-label="${label}" title="${label}">${ic(icon)}</button>`;
+const seg = (act, opts, val) => `<div class="seg">${opts.map(([k, t]) => `<button data-act="${act}" data-arg="${k}" aria-pressed="${k === val}">${t}</button>`).join('')}</div>`;
+const chips = (act, opts, on) => `<div class="chips">${opts.map(([k, t]) => `<button class="chip-btn" data-act="${act}" data-arg="${k}" aria-pressed="${on(k)}">${t}</button>`).join('')}</div>`;
+/** A length with minus and plus. path: where it lives, starting with d (design), gen, stock or imp. */
+const len = (path, v, label, stepper = true) => `<span class="stepper">${stepper ? `<button data-act="nudge" data-arg="${path}|-1" aria-label="Less ${label}">${ic('minus')}</button>` : ''}<input data-len="${path}" data-k="${path}" value="${esc(f(v))}" aria-label="${label}" autocomplete="off" enterkeyhint="done">${stepper ? `<button data-act="nudge" data-arg="${path}|1" aria-label="More ${label}">${ic('plus')}</button>` : ''}</span>`;
+const num = (path, v, label, step = 1) => `<span class="stepper"><button data-act="count" data-arg="${path}|${-step}" aria-label="Less ${label}">${ic('minus')}</button><input data-num="${path}" data-k="${path}" value="${v}" inputmode="decimal" aria-label="${label}" autocomplete="off"><button data-act="count" data-arg="${path}|${step}" aria-label="More ${label}">${ic('plus')}</button></span>`;
+const field = (label, control, hint = '') => `<div class="field"><div><label>${label}</label>${hint ? `<small>${hint}</small>` : ''}</div>${control}</div>`;
+const swatch = w => `<i class="swatch" style="background:linear-gradient(135deg, ${w.color} 68%, ${w.sap} 68%)"></i>`;
+const at = path => { const k = path.split('.'), last = k.pop(); return { root: k[0], in: o => k.slice(1).reduce((a, x) => a[x], o), last }; };
+const read = path => { const a = at(path); return a.in(a.root === 'd' ? S.d : S[a.root])[a.last]; };
+function write(path, v) {
+  const a = at(path);
+  if (a.root === 'd') return commit(d => { a.in(d)[a.last] = v; });
+  a.in(S[a.root])[a.last] = v;
+  if (a.root === 'gen') { S.gen.width = Math.min(48, Math.max(3, S.gen.width)); S.gen.length = Math.min(72, Math.max(3, S.gen.length)); store.set('gen', S.gen); roll(false); }
+  if (a.root === 'stock') { S.stock = cleanStock(S.stock); store.set('stock', S.stock); if (S.sub === 'stock') roll(false); }
+  if (a.root === 'imp') resizeGrid();
+  later();
+}
+
+// ---- tabs ----
+const view = {
+  strips() {
+    const p = S.d.panels[S.panel], many = S.d.panels.length > 1, i = S.panel;
+    return `
+    <div class="tabs">${S.d.panels.map((_, k) => `<button data-act="panel" data-arg="${k}" aria-pressed="${k === i}">${M.letter(k)}</button>`).join('')}<button data-act="addPanel" aria-label="Add a panel" title="Add a panel">${ic('plus')}</button><span class="grow"></span>
+      ${btn('copyPanel', 'copy', 'Copy this panel')}${many ? btn('delPanel', 'trash', 'Delete this panel') : ''}</div>
+    <div class="card strip-map">${panelSvg(S.d, i, { sel: S.open })}</div>
+    <p class="meta">Panel ${M.letter(i)}: ${l(panelWidth(p))} wide, ${p.strips.length} strips</p>
+    <ol class="list" id="strips">${p.strips.map((s, k) => {
+      const w = wood(s.wood), on = S.open === k, path = `d.panels.${i}.strips.${k}`, last = k === p.strips.length - 1;
+      return `<li class="${on ? 'on' : ''}" data-i="${k}"><div class="line">
+        <button class="grip" data-drag="${k}" aria-label="Drag to move strip ${k + 1}">${ic('grip')}</button>
+        <button class="wood" data-act="pickWood" data-arg="${k}">${swatch(w)}<span>${esc(w.name)}${s.angle || s.sap ? `<small>${[s.angle && s.angle + '°', s.sap && 'sapwood'].filter(Boolean).join(', ')}</small>` : ''}</span></button>
+        ${len(path + '.w', s.w, 'width')}${btn('strip', on ? 'up' : 'down', 'More for strip ' + (k + 1), k)}</div>
+        ${on ? `<div class="more">
+          ${last ? '<p class="note">The outside edge of a panel stays square.</p>' : field('Edge angle', `<span class="slide"><input type="range" min="-45" max="45" step="5" data-num="${path}.angle" value="${s.angle}" aria-label="Edge angle">${num(path + '.angle', s.angle, 'angle', 5)}</span>`)}
+          ${field('Sapwood', seg('sap', [['', 'None'], ['l', 'Left'], ['r', 'Right'], ['all', 'All']], s.sap))}
+          ${s.sap === 'l' || s.sap === 'r' ? field('Sapwood amount', `<input type="range" min="0.1" max="0.9" step="0.05" data-num="${path}.sw" value="${s.sw}" aria-label="Sapwood amount">`) : ''}
+          <div class="acts"><button data-act="moveStrip" data-arg="-1">${ic('up')}Up</button><button data-act="moveStrip" data-arg="1">${ic('down')}Down</button><button data-act="copyStrip">${ic('copy')}Copy</button><button data-act="delStrip" ${p.strips.length < 2 ? 'disabled' : ''}>${ic('trash')}Delete</button></div>
+        </div>` : ''}</li>`;
+    }).join('')}</ol>
+    <button class="wide" data-act="addStrip">${ic('plus')}Add strip</button>
+    <div class="chips tools">${[['mirror', 'Mirror'], ['double', 'Repeat'], ['reverse', 'Reverse'], ['shuffle', 'Shuffle'], ['even', 'Same widths'], ['swap', 'Swap woods']].map(([k, t]) => `<button class="chip-btn" data-act="panelTool" data-arg="${k}">${t}</button>`).join('')}</div>
+    <div class="card">${field('Panel thickness', len(`d.panels.${i}.thick`, p.thick, 'panel thickness'), 'Sets how tall its rows are')}
+      ${S.d.size === 'length' ? field('Wood length', len(`d.panels.${i}.length`, p.length, 'wood length')) : ''}
+      ${many ? field('Scale to a width', len('fit', panelWidth(p), 'panel width', false)) : field('Panel width', len('fit', panelWidth(p), 'panel width', false), 'Scales every strip')}</div>
+    <button class="wide quiet" data-act="woods">Wood colors and prices</button>`;
+  },
+
+  rows() {
+    const d = S.d, n = d.panels.length, custom = d.mode === 'custom';
+    const presets = [['same', 'All the same'], ['turn', 'Turn every other'], ['flip', 'Flip every other'], ['both', 'Turn, flip, both'], ...(n > 1 ? [['alt', 'Alternate panels'], ['altturn', 'Alternate, then turned'], ['block', 'Two of each']] : []), ['brick', 'Shift every other'], ['random', 'Random order']];
+    return `
+    <div class="card">${field('Size the board by', seg('size', [['count', 'Rows'], ['length', 'Wood length']], d.size))}
+      ${d.size === 'count' ? (custom ? '' : field('Rows', num('d.count', d.count, 'rows'))) : d.panels.map((p, i) => field(`${n > 1 ? `Panel ${M.letter(i)} w` : 'W'}ood length`, len(`d.panels.${i}.length`, p.length, 'wood length'))).join('')}</div>
+    <h2>Quick patterns</h2><div class="chips">${presets.map(([k, t]) => `<button class="chip-btn" data-act="preset" data-arg="${k}">${t}</button>`).join('')}</div>
+    <div class="head"><h2>${custom ? 'Every row' : 'Repeating pattern'}</h2>${seg('mode', [['repeat', 'Repeat'], ['custom', 'Each row']], d.mode)}</div>
+    <ol class="list rows">${d.seq.map((r, k) => `<li class="${S.sel === k ? 'on' : ''}" data-i="${k}"><div class="line">
+        <button class="grip" data-drag="${k}" aria-label="Drag to move row ${k + 1}">${ic('grip')}</button>
+        ${n > 1 ? `<button class="letter" data-act="nextPanel" data-arg="${k}" aria-label="Row ${k + 1}, panel ${M.letter(r.p)}. Tap to change" title="Change panel">${M.letter(r.p)}</button>` : `<span class="num">${k + 1}</span>`}
+        <button class="row-img" data-act="row" data-arg="${k}" aria-label="Row ${k + 1}: ${rowName(r)}">${rowSvg(d, r)}</button>
+        <button class="tog" data-act="turn" data-arg="${k}" aria-pressed="${r.t}">Turn</button><button class="tog" data-act="flip" data-arg="${k}" aria-pressed="${r.f}">Flip</button></div>
+        ${S.sel === k ? `<div class="more">${field('Shift sideways', len(`d.seq.${k}.s`, r.s, 'shift'), 'The sides are trimmed even after')}
+          <div class="acts"><button data-act="moveRow" data-arg="-1">${ic('up')}Up</button><button data-act="moveRow" data-arg="1">${ic('down')}Down</button><button data-act="copyRow">${ic('copy')}Copy</button><button data-act="delRow" ${d.seq.length < 2 ? 'disabled' : ''}>${ic('trash')}Delete</button></div></div>` : ''}</li>`).join('')}</ol>
+    <button class="wide" data-act="addRow">${ic('plus')}Add row${custom ? '' : ' to the pattern'}</button>
+    <p class="note">Turn: spin the slice half a turn, end for end. Flip: roll it over, which only shows on angled strips. Tap a row on the board to jump to it.</p>`;
+  },
+
+  board() {
+    const s = S.d.settings, c = cutList(S.d), row = (k, t, h) => field(t, len('d.settings.' + k, s[k], t.toLowerCase()), h);
+    return `
+    <div class="card">${field('Name', `<input class="text" data-txt="d.name" data-k="name" value="${esc(S.d.name)}" maxlength="60" aria-label="Board name">`)}
+      ${field('Units', seg('units', [['in', 'Inches'], ['mm', 'mm']], U()))}
+      ${field('Finished size', `<b>${f(c.width)} x ${f(c.length)}${U() === 'mm' ? ' mm' : '"'}</b>`, 'Width comes from the strips, length from the rows')}</div>
+    <h2>Finish</h2><div class="card">${row('thick', 'Board thickness')}${row('corner', 'Corner radius')}${row('groove', 'Juice groove', 'Width, 0 for none')}${s.groove ? row('grooveInset', 'Groove from the edge') : ''}</div>
+    <h2>Shop allowances</h2><div class="card">${row('kerf', 'Saw kerf')}${row('flatten', 'Flattening', 'Extra on each slice')}${row('endTrim', 'Squaring the ends', 'Extra panel length')}${row('planing', 'Planing', 'Extra lumber thickness')}
+      ${field('Extra lumber, %', num('d.settings.waste', s.waste, 'extra lumber', 5), 'For defects and mistakes')}</div>
+    <button class="wide quiet" data-act="woods">Wood colors and prices</button>`;
+  },
+
+  ideas() {
+    const g = S.gen, sizes = `${field('Width', len('gen.width', g.width, 'width'))}${field('Length', len('gen.length', g.length, 'length'))}`;
+    const grid = list => `<div class="gallery">${list.map((d, i) => `<button data-act="idea" data-arg="${i}"><span>${boardSvg(d, { rotate: false })}</span><em>${esc(d.name)}</em></button>`).join('')}</div>`;
+    const body = {
+      random: () => `<button class="wide main" data-act="roll">${ic('dice')}New ideas</button>${grid(S.ideas)}
+        <button class="wide" data-act="vary">More like the board I have now</button>
+        <h2>Style</h2>${chips('style', Object.entries(C.STYLE_NAMES), k => k === g.style)}
+        <h2>Woods</h2><div class="chips">${S.d.woods.map(w => `<button class="chip-btn" data-act="genWood" data-arg="${w.id}" aria-pressed="${g.woods.includes(w.id)}">${swatch(w)}${esc(w.name)}</button>`).join('')}</div>
+        <h2>Keep from my board</h2>${chips('lock', [['woods', 'Woods'], ['strips', 'Strip widths'], ['rows', 'Row order']], k => !!g.lock[k])}
+        <h2>Size</h2><div class="card">${sizes}</div>`,
+      stock: () => `<p class="note">List what you have, with thickness after planing. Every idea below fits on those boards.</p>
+        ${stockList()}${S.stock.length ? `<button class="wide main" data-act="roll">${ic('dice')}New ideas</button>${S.ideas.length ? grid(S.ideas) : '<p class="empty">Nothing this size fits your wood. Make the board smaller or add wood.</p>'}<div class="card">${sizes}</div>` : ''}`,
+      classics: () => grid(S.ideas),
+      import: importView,
+    }[S.sub]();
+    return seg('sub', [['random', 'Random'], ['stock', 'My wood'], ['classics', 'Classics'], ['import', 'Import']], S.sub) + body;
+  },
+
+  cut() {
+    const c = cutList(S.d), many = c.used.length > 1, angled = c.groups.some(g => g.left || g.right);
+    const mine = S.stock.length ? packStock(c.strips, S.stock, S.d.settings.kerf) : null;
+    return `<div class="cut-head"><div><h1>${esc(S.d.name)}</h1><p>${l(c.width)} x ${l(c.length)} x ${l(c.thick)}</p></div><button class="main" data-act="print">${ic('print')}Print or PDF</button></div>
+    ${warnings(c)}
+    <h2>Strips to cut</h2><div class="card table"><table><thead><tr><th>Qty</th><th>Wood</th><th>Width</th><th>Thick</th><th>Length</th>${angled ? '<th>Bevels</th>' : ''}</tr></thead><tbody>
+      ${c.groups.map(g => `<tr><td>${g.qty}</td><td>${swatch(wood(g.wood))}${esc(wood(g.wood).name)}<small>${g.ids.join(' ')}${g.sapText ? ', ' + g.sapText : ''}</small></td><td><b>${f(g.rip)}</b></td><td>${f(g.thick)}</td><td>${f(g.length)}</td>${angled ? `<td>${bevel(g)}</td>` : ''}</tr>`).join('')}</tbody></table></div>
+    <h2>Panels</h2><div class="card">${c.used.map(p => `<div class="pan">${panelSvg(S.d, p.index)}<p><b>${many ? `Panel ${p.id}` : 'Panel'}</b> ${l(p.width)} wide, ${l(p.thick)} thick, ${l(p.length)} long</p><p>Crosscut ${p.slices} slices at ${l(c.slice)}${p.spare ? `, ${p.spare} spare` : ''}</p></div>`).join('')}</div>
+    ${lumber(c)}
+    <h2>Cut from my wood</h2>${mine ? `${mine.missing.length ? `<p class="warn">Not enough wood for ${mine.missing.length} of ${c.strips.length} strips: ${mine.missing.map(s => s.id).join(', ')}</p>` : `<p class="good">${ic('check')}Your wood covers every strip.</p>`}
+      ${mine.boards.map(b => `<div class="card pan">${stockSvg(b, S.d)}<p>${esc(wood(b.wood).name)}, ${f(b.thick)} x ${f(b.width)} x ${l(b.length)}</p></div>`).join('')}` : ''}
+    <details ${S.stock.length ? '' : 'open'}><summary>${S.stock.length ? 'Edit my wood' : 'List your boards to check if this fits'}</summary>${stockList()}</details>
+    <h2>Steps</h2><ol class="steps card">${steps(S.d, c).map(([h, t]) => `<li><b>${esc(h)}</b><span>${esc(t)}</span></li>`).join('')}</ol>`;
+  },
+};
+const warnings = c => c.warnings.map(w => `<p class="${w.bad ? 'bad' : 'warn'}">${esc(w.text)}</p>`).join('');
+const lumber = c => `<h2>Lumber to buy</h2><div class="card table"><table><tbody>${c.woods.map(w => `<tr><td>${swatch(wood(w.id))}${esc(w.name)}</td><td>${w.buy.toFixed(1)} bd ft</td>${c.cost ? `<td>${w.cost ? '$' + w.cost.toFixed(0) : ''}</td>` : ''}</tr>`).join('')}${c.woods.length > 1 ? `<tr class="sum"><td>Total</td><td>${c.buy.toFixed(1)} bd ft</td>${c.cost ? `<td>$${c.cost.toFixed(0)}</td>` : ''}</tr>` : ''}</tbody></table></div>`;
+const stockList = () => `${S.stock.map((s, i) => `<div class="card stock"><div class="line"><button class="wood" data-act="stockWood" data-arg="${i}">${swatch(wood(s.wood))}<span>${esc(wood(s.wood).name)}</span></button>${num(`stock.${i}.qty`, s.qty, 'boards')}${btn('delStock', 'trash', 'Remove', i)}</div>
+  <div class="dims">${[['thick', 'Thick'], ['width', 'Wide'], ['length', 'Long']].map(([k, t]) => `<label>${t}<input data-len="stock.${i}.${k}" data-k="stock.${i}.${k}" value="${esc(f(s[k]))}" autocomplete="off"></label>`).join('')}</div></div>`).join('')}<button class="wide" data-act="addStock">${ic('plus')}Add a board I have</button>`;
+
+// ---- import ----
+function newImport() {
+  const ids = S.gen.woods.filter(id => S.d.woods.some(w => w.id === id)), palette = (ids.length > 1 ? ids : S.d.woods.slice(0, 3).map(w => w.id)).map(w => ({ wood: w, color: wood(w).color }));
+  S.imp = { cols: 10, rows: 14, width: 12.5, length: 17.5, k: 2, brush: 0, palette, cells: Array(140).fill(0), oc: 10, or: 14, photo: null, corners: null };
+}
+function resizeGrid() {
+  const m = S.imp, lim = (v, hi) => Math.max(1, Math.min(hi, Math.round(v) || 1));
+  m.cols = lim(m.cols, 40); m.rows = lim(m.rows, 40); m.k = Math.max(2, Math.min(8, Math.round(m.k) || 2)); m.width = Math.max(1, Math.min(48, m.width)); m.length = Math.max(1, Math.min(72, m.length));
+  if (m.cols === m.oc && m.rows === m.or) return;
+  m.cells = Array.from({ length: m.cols * m.rows }, (_, i) => { const x = i % m.cols, y = Math.floor(i / m.cols); return x < m.oc && y < m.or ? m.cells[y * m.oc + x] : 0; });
+  m.oc = m.cols; m.or = m.rows;
+}
+function importView() {
+  if (!S.imp) newImport();
+  const m = S.imp, ch = 100 * (m.length / m.width);
+  const lines = m.photo && cornersSvg();
+  return `<div class="card">${field('Paste a link', `<input class="text" data-link data-k="link" placeholder="This app or CBDJS" aria-label="Link to a board">`)}
+      <div class="acts"><button data-act="pickFile">${ic('folder')}Open a file</button><button data-act="pickPhoto">${ic('image')}Use a photo</button></div></div>
+    <h2>${m.photo ? 'Line up the photo' : 'Draw a board'}</h2>
+    <p class="note">${m.photo ? 'Drag the corners to the corners of the board and set how many blocks it has each way. Then read the colors.' : 'Set the number of blocks and paint them. Works for boards made of straight blocks, not angled ones.'}</p>
+    <div class="card">${field('Blocks across', num('imp.cols', m.cols, 'blocks across'))}${field('Rows', num('imp.rows', m.rows, 'rows'))}${m.photo ? field('Different woods', num('imp.k', m.k, 'woods')) : ''}</div>
+    ${m.photo ? `<div class="photo" style="aspect-ratio:${m.photo.w}/${m.photo.h}"><img src="${m.photo.url}" alt="Your photo">${lines}</div><button class="wide main" data-act="readPhoto">Read the colors</button><h2>Fix any wrong blocks</h2>` : ''}
+    <div class="chips">${m.palette.map((p, i) => `<button class="chip-btn" data-act="brush" data-arg="${i}" aria-pressed="${i === m.brush}">${swatch(wood(p.wood))}${esc(wood(p.wood).name)}</button>`).join('')}<button class="chip-btn" data-act="brushWood">Change wood</button><button class="chip-btn" data-act="addBrush">${ic('plus')}Wood</button></div>
+    <svg id="paint" viewBox="0 0 100 ${ch}" style="aspect-ratio:100/${ch}">${m.cells.map((c, i) => `<rect x="${(i % m.cols) * 100 / m.cols}" y="${Math.floor(i / m.cols) * ch / m.rows}" width="${100 / m.cols}" height="${ch / m.rows}" fill="${wood(m.palette[c]?.wood).color}" data-c="${i}"/>`).join('')}</svg>
+    <div class="card">${field('Board width', len('imp.width', m.width, 'board width'))}${field('Board length', len('imp.length', m.length, 'board length'))}</div>
+    <button class="wide main" data-act="useGrid">Make the cut list</button>`;
+}
+function cornersSvg() {
+  const m = S.imp, w = m.photo.w, h = m.photo.h, map = C.homography(m.corners), line = (a, b) => { const p = map(...a), q = map(...b); return `M${p[0]} ${p[1]}L${q[0]} ${q[1]}`; };
+  let path = '';
+  for (let i = 0; i <= m.cols; i++) path += line([i / m.cols, 0], [i / m.cols, 1]);
+  for (let i = 0; i <= m.rows; i++) path += line([0, i / m.rows], [1, i / m.rows]);
+  return `<svg id="corners" viewBox="0 0 ${w} ${h}"><path d="${path}" stroke="#ffc24d" stroke-width="${w / 400}" fill="none"/>${m.corners.map((c, i) => `<circle cx="${c[0]}" cy="${c[1]}" r="${w / 28}" data-corner="${i}"/>`).join('')}</svg>`;
+}
+async function loadPhoto(file) {
+  const url = URL.createObjectURL(file), img = new Image();
+  try { img.src = url; await img.decode(); } catch { URL.revokeObjectURL(url); return toast("This photo can't be opened here. Try a JPG or a screenshot of it."); }
+  const k = Math.min(1, 1400 / Math.max(img.naturalWidth, img.naturalHeight)), w = Math.round(img.naturalWidth * k), h = Math.round(img.naturalHeight * k), cv = document.createElement('canvas');
+  cv.width = w; cv.height = h; const x = cv.getContext('2d', { willReadFrequently: true }); x.drawImage(img, 0, 0, w, h);
+  if (S.imp.photo) URL.revokeObjectURL(S.imp.photo.url);
+  S.imp.photo = { url, w, h, data: x.getImageData(0, 0, w, h).data };
+  S.imp.corners = [[0.12, 0.12], [0.88, 0.12], [0.88, 0.88], [0.12, 0.88]].map(([a, b]) => [a * w, b * h]);
+  render();
+}
+async function openLink(text) {
+  const code = (String(text).match(/[#&]d=([^&\s]+)/) || [])[1];
+  try {
+    const d = code ? await M.decode(code) : M.fromCbdjs(text);
+    if (!d) return toast('That is not a link to a board.');
+    open(withLibrary(d)); toast(`Opened "${d.name}"`);
+  } catch { toast('That link is incomplete or damaged. Copy it again from the board.'); }
+}
+
+// ---- ideas ----
+function roll(fresh = true) {
+  if (fresh) S.seed = Math.floor(Math.random() * 1e9);
+  if (S.sub === 'random') S.ideas = C.gallery(S.d, S.gen, S.seed);
+  if (S.sub === 'stock') S.ideas = C.fromStock(S.d, S.stock, { width: S.gen.width, length: S.gen.length }, S.seed);
+  if (S.sub === 'classics') S.ideas = C.classics(S.d);
+}
+/** Woods from my own list, plus whatever a shared board brings. The board's own colors win. */
+function withLibrary(d) {
+  const mine = store.get('woods', null)?.map(M.normalizeWood) || M.defaultWoods(), have = new Map(mine.map(w => [w.id, w]));
+  const own = d.woods.map(w => ({ ...w, price: w.price || have.get(w.id)?.price || 0 })), ids = new Set(own.map(w => w.id));
+  return M.normalize({ ...d, woods: [...own, ...mine.filter(w => !ids.has(w.id))] });
+}
+
+// ---- sheets ----
+let picked;
+function sheet(title, body, cls = '') {
+  const el = $('#sheet');
+  el.className = cls; el.innerHTML = `<div class="sheet-head"><h2>${title}</h2>${btn('close', 'x', 'Close')}</div><div class="sheet-body">${body}</div>`;
+  if (!el.open) el.showModal();
+}
+const close = () => $('#sheet').close();
+function pickWood(done, now) {
+  picked = done;
+  sheet('Pick a wood', `<div class="woods">${S.d.woods.map(w => `<button data-act="picked" data-arg="${w.id}" aria-pressed="${w.id === now}"><i style="background:linear-gradient(90deg, ${w.color} 78%, ${w.sap} 78%)"></i>${esc(w.name)}</button>`).join('')}</div><button class="wide quiet" data-act="woods">Edit woods</button>`);
+}
+function woodsSheet() {
+  const used = M.usedWoods(S.d);
+  sheet('Woods', `<p class="note">Heartwood, sapwood, and price per board foot. Prices stay on this device.</p><div class="wood-edit">${S.d.woods.map((w, i) => `<div><input type="color" data-txt="d.woods.${i}.color" value="${w.color}" aria-label="${esc(w.name)} heartwood"><input type="color" data-txt="d.woods.${i}.sap" value="${w.sap}" aria-label="${esc(w.name)} sapwood"><input class="text" data-txt="d.woods.${i}.name" value="${esc(w.name)}" maxlength="40" aria-label="Name"><label>$<input data-num="d.woods.${i}.price" value="${w.price}" inputmode="decimal" aria-label="Price of ${esc(w.name)}"></label>${used.has(w.id) ? '<span class="icon-btn"></span>' : btn('delWood', 'trash', 'Remove ' + esc(w.name), i)}</div>`).join('')}</div>
+    <button class="wide" data-act="addWood">${ic('plus')}Add a wood</button><div class="acts"><button data-act="saveWoods">Use for new boards</button><button data-act="resetWoods">Reset colors</button></div>`, 'tall');
+}
+function menuSheet() {
+  sheet('Menu', `<div class="menu"><button data-act="boards">${ic('folder')}My boards</button><button data-act="newBoard">${ic('plus')}New board</button><button data-act="copyBoard">${ic('copy')}Copy this board</button><button data-act="share">${ic('share')}Share or save a link</button><button data-act="print">${ic('print')}Print or PDF</button><button data-act="png">${ic('image')}Save a picture</button><button data-act="file">${ic('down')}Save a file</button></div>
+    ${field('Look', seg('theme', [['auto', 'Auto'], ['light', 'Light'], ['dark', 'Dark']], prefs.theme))}`);
+}
+function boardsSheet() {
+  const a = store.all();
+  sheet('My boards', `<div class="gallery boards">${a.map(b => `<div class="${b.id === S.id ? 'on' : ''}"><button data-act="load" data-arg="${b.id}"><span>${boardSvg(b.d)}</span><em>${esc(b.d.name)}</em></button>${btn('delBoard', 'trash', 'Delete ' + esc(b.d.name), b.id)}</div>`).join('')}</div><button class="wide" data-act="newBoard">${ic('plus')}New board</button><p class="note">Boards are saved in this browser. To keep one for good or move it, save its link.</p>`, 'tall');
+}
+async function shareSheet() {
+  clearTimeout(saved.t); await writeLink();
+  const url = fullLink(S.link);
+  // Prove it: open the link we are about to hand out and compare.
+  let ok = false;
+  try { ok = await M.encode(await M.decode(url.split('#d=')[1])) === S.link; } catch { /* stays false */ }
+  if (!ok) return sheet('Share', '<p class="bad">The link for this board failed its check. Save a file instead.</p><button class="wide main" data-act="file">Save a file</button>');
+  sheet('Share', `<p class="good">${ic('check')}Link checked. It opens this exact board.</p><input class="text link" id="link" readonly value="${esc(url)}" aria-label="Link"><div class="acts"><button class="main" data-act="copyLink">${ic('copy')}Copy link</button>${navigator.share ? `<button data-act="sendLink">${ic('share')}Send</button>` : ''}</div><p class="note">The whole board is inside the link, so it works on any device and never expires. The address bar always has it too, so a bookmark works.</p>`);
+}
+const fileName = ext => (S.d.name.replace(/[^\w -]+/g, '').trim() || 'board') + ext;
+function download(blob, name) { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); }
+async function savePng() {
+  const svg = boardSvg(S.d, { ...prefs.view }), [, , w, h] = svg.match(/viewBox="([^"]+)"/)[1].split(' ').map(Number), k = 2000 / Math.max(w, h), img = new Image(), cv = document.createElement('canvas');
+  img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg.replace('<svg ', `<svg width="${w * k}" height="${h * k}" `));
+  await img.decode(); cv.width = w * k; cv.height = h * k; cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height);
+  cv.toBlob(b => download(b, fileName('.png')), 'image/png');
+}
+
+// ---- actions ----
+const strips = d => d.panels[S.panel].strips;
+const move = (a, from, to) => a.splice(to, 0, ...a.splice(from, 1));
+/** Angles belong between two strips, so mirroring a panel moves each one to the strip before and changes its sign. */
+const mirrored = a => [...a].reverse().map((s, i, r) => ({ ...s, angle: i < r.length - 1 ? -r[i + 1].angle : 0, sap: { l: 'r', r: 'l' }[s.sap] || s.sap }));
+const act = {
+  tab(k) { S.tab = k; if (k === 'ideas') roll(false); render(); $('#panel').scrollTop = 0; },
+  undo() { step(S.undo, S.redo); }, redo() { step(S.redo, S.undo); },
+  menu: menuSheet, boards: boardsSheet, share: shareSheet, woods: woodsSheet, close,
+  view(k) { prefs.view[k] = !prefs.view[k]; store.set('prefs', prefs); render(); },
+  theme(k) { prefs.theme = k; store.set('prefs', prefs); theme(); menuSheet(); },
+  panel(k) { S.panel = +k; S.open = -1; render(); },
+  addPanel() { if (S.d.panels.length >= 26) return; commit(d => { const p = M.clone(d.panels[S.panel]); const ids = [...new Set(p.strips.map(s => s.wood))]; if (ids.length > 1) p.strips.forEach(s => { s.wood = ids[(ids.indexOf(s.wood) + 1) % ids.length]; }); d.panels.push(p); if (d.mode === 'repeat') d.seq.push(M.row(d.panels.length - 1)); }); S.panel = S.d.panels.length - 1; S.open = -1; toast(`Panel ${M.letter(S.panel)} added, with the woods swapped. Set its order in Rows.`); },
+  copyPanel() { commit(d => { d.panels.push(M.clone(d.panels[S.panel])); }); S.panel = S.d.panels.length - 1; toast(`Copied to panel ${M.letter(S.panel)}. Add it in Rows.`); },
+  delPanel() { commit(d => M.removePanel(d, S.panel)); toast('Panel deleted', ['Undo', 'undo']); },
+  strip(k) { S.open = S.open === +k ? -1 : +k; render(); },
+  pickWood(k) { pickWood(id => commit(d => { strips(d)[k].wood = id; }), strips(S.d)[k].wood); },
+  picked(id) { close(); picked(id); },
+  sap(k) { commit(d => { strips(d)[S.open].sap = k; }); },
+  moveStrip(by) { const to = S.open + +by; if (to < 0 || to >= strips(S.d).length) return; commit(d => move(strips(d), S.open, to)); S.open = to; },
+  copyStrip() { commit(d => strips(d).splice(S.open + 1, 0, M.clone(strips(d)[S.open]))); S.open++; },
+  delStrip() { commit(d => strips(d).splice(S.open, 1)); S.open = -1; },
+  addStrip() { commit(d => { const a = strips(d), z = a.at(-1); a.push(M.strip((a.at(-2) || z).wood, (a.at(-2) || z).w)); }); },
+  panelTool(k) {
+    commit(d => {
+      const p = d.panels[S.panel], a = p.strips;
+      if (k === 'mirror') p.strips = [...a, ...M.clone(mirrored(a))];
+      if (k === 'double') p.strips = [...a, ...M.clone(a)];
+      if (k === 'reverse') p.strips = mirrored(a);
+      if (k === 'shuffle') { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } if (a.some(s => s.angle)) a.forEach(s => { s.angle = 0; }); }
+      if (k === 'even') { const w = panelWidth(p) / a.length; a.forEach(s => { s.w = w; }); }
+      if (k === 'swap') { const ids = [...new Set(a.map(s => s.wood))]; a.forEach(s => { s.wood = ids[(ids.indexOf(s.wood) + 1) % ids.length]; }); }
+    });
+    S.open = -1;
+  },
+  size(k) { commit(d => { if (k === 'length') { const c = cutList(d); d.panels.forEach((p, i) => { p.length = Math.max(1, c.panels[i].slices ? lengthFor(c.panels[i].slices, d.settings) : p.length); }); if (d.mode === 'custom') { d.mode = 'repeat'; d.seq = C.shortest(d.seq) || d.seq; } } else d.count = layout(d).rows.length || 1; d.size = k; }); },
+  mode(k) { if (k === S.d.mode) return; commit(d => { if (k === 'custom') { d.seq = layout(d).rows.map(({ p, t, f, s }) => M.row(p, t, f, s)); d.size = 'count'; } else { d.count = d.seq.length; d.seq = C.shortest(d.seq) || d.seq; } d.mode = k; }); S.sel = -1; },
+  preset(k) {
+    const n = S.d.panels.length, r = M.row, each = fn => Array.from({ length: n }, (_, i) => fn(i));
+    commit(d => {
+      const count = layout(d).rows.length || d.count;
+      const seq = { same: () => [r(S.panel)], turn: () => [r(S.panel), r(S.panel, true)], flip: () => [r(S.panel), r(S.panel, false, true)], both: () => [r(S.panel), r(S.panel, true), r(S.panel, false, true), r(S.panel, true, true)],
+        alt: () => each(i => r(i)), altturn: () => [...each(i => r(i)), ...each(i => r(i, true))], block: () => each(i => [r(i), r(i, true)]).flat(),
+        brick: () => { const w = d.panels[S.panel].strips[0].w; return [r(S.panel), r(S.panel, false, false, w / 2)]; }, random: () => Array.from({ length: count }, () => r(Math.floor(Math.random() * n), Math.random() < 0.5, Math.random() < 0.5)) }[k]();
+      if (d.size === 'count') d.count = count;
+      d.mode = k === 'random' ? 'custom' : 'repeat'; if (k === 'random') d.size = 'count'; d.seq = seq;
+    }); S.sel = -1;
+  },
+  row(k) { S.sel = S.sel === +k ? -1 : +k; render(); },
+  nextPanel(k) { commit(d => { d.seq[k].p = (d.seq[k].p + 1) % d.panels.length; }); },
+  turn(k) { commit(d => { d.seq[k].t = !d.seq[k].t; }); }, flip(k) { commit(d => { d.seq[k].f = !d.seq[k].f; }); },
+  addRow() { if (S.d.seq.length >= M.MAX.rows) return; commit(d => d.seq.push({ ...d.seq.at(-1) })); },
+  moveRow(by) { const to = S.sel + +by; if (to < 0 || to >= S.d.seq.length) return; commit(d => move(d.seq, S.sel, to)); S.sel = to; },
+  copyRow() { if (S.d.seq.length >= M.MAX.rows) return; commit(d => d.seq.splice(S.sel + 1, 0, { ...d.seq[S.sel] })); S.sel++; },
+  delRow() { commit(d => d.seq.splice(S.sel, 1)); S.sel = -1; },
+  units(k) { commit(d => { d.units = k; }); },
+  nudge(arg) {
+    const [path, by] = arg.split('|'), s = stepOf(U()), v = read(path), signed = path.endsWith('.s');
+    // Go to the next clean mark on the ruler, not just "plus 1/8".
+    const next = +by > 0 ? Math.floor(v / s + 1 + 1e-6) * s : Math.ceil(v / s - 1 - 1e-6) * s;
+    write(path, signed ? next : Math.max(/settings/.test(path) ? 0 : s, next));
+  },
+  count(arg) { const [path, by] = arg.split('|'); write(path, Math.max(/angle/.test(path) ? -75 : /waste/.test(path) ? 0 : 1, read(path) + +by)); },
+  sub(k) { S.sub = k; roll(false); render(); },
+  roll() { roll(); render(); $('#panel').scrollTop = 0; },
+  vary() { S.ideas = Array.from({ length: 12 }, (_, i) => C.vary(S.d, S.gen.woods, S.seed + i * 13 + Date.now() % 1e6)).filter(d => !cutList(d).warnings.some(w => w.bad)); render(); $('#panel').scrollTop = 0; },
+  idea(i) { useIdea(S.ideas[i]); },
+  style(k) { S.gen.style = k; store.set('gen', S.gen); roll(false); render(); },
+  genWood(id) { const w = S.gen.woods, i = w.indexOf(id); i < 0 ? w.push(id) : w.length > 1 && w.splice(i, 1); store.set('gen', S.gen); roll(false); render(); },
+  lock(k) { S.gen.lock[k] = !S.gen.lock[k]; store.set('gen', S.gen); roll(false); render(); },
+  addStock() { const z = S.stock.at(-1); S.stock.push(z ? { ...z } : { wood: S.d.panels[0].strips[0].wood, thick: 1.25, width: 6, length: 48, qty: 1 }); store.set('stock', S.stock); roll(false); render(); },
+  delStock(i) { S.stock.splice(i, 1); store.set('stock', S.stock); roll(false); render(); },
+  stockWood(i) { pickWood(id => { write(`stock.${i}.wood`, id); }, S.stock[i].wood); },
+  brush(i) { S.imp.brush = +i; render(); },
+  brushWood() { const p = S.imp.palette[S.imp.brush]; pickWood(id => { p.wood = id; render(); }, p.wood); },
+  addBrush() { if (S.imp.palette.length < 12) pickWood(id => { S.imp.palette.push({ wood: id, color: wood(id).color }); S.imp.brush = S.imp.palette.length - 1; render(); }); },
+  readPhoto() { const m = S.imp, r = C.readPhoto({ data: m.photo.data, width: m.photo.w, height: m.photo.h }, m.corners, m.cols, m.rows, m.k, S.d.woods); m.cells = r.cells; m.palette = r.palette; m.brush = 0; render(); $('#paint').scrollIntoView({ block: 'center' }); },
+  useGrid() {
+    const m = S.imp, d = C.gridToDesign(S.d, { ...m, cells: m.cells.map(c => wood(m.palette[c]?.wood).id) });
+    if (!d) return toast('Over 40 different rows. Use fewer rows, or fix stray blocks.');
+    useIdea(d); S.idea = false; saved(); act.tab('cut');
+    toast(d.panels.length > 6 ? `This needs ${d.panels.length} different panels. Fix stray blocks to bring that down.` : 'Here is how to build it.');
+  },
+  pickFile() { choose('.json,application/json', async file => { try { open(withLibrary(M.normalize(JSON.parse(await file.text())))); toast('Opened'); } catch { toast("That file isn't a board."); } }); },
+  pickPhoto() { choose('image/*', loadPhoto); },
+  load(id) { const r = store.load(id); if (r) { open(r.d, r.id, r.idea); close(); } },
+  delBoard(id) {
+    const r = store.load(id); store.remove(id); act.back = () => { store.save(id, r.d, r.idea); toast('Restored'); if ($('#sheet').open) boardsSheet(); };
+    if (id === S.id) { const n = store.all()[0]; n ? open(n.d, n.id, n.idea) : open(withLibrary(M.newDesign()), undefined, true); }
+    boardsSheet(); toast('Board deleted', ['Undo', 'back']);
+  },
+  newBoard() { open(withLibrary(M.newDesign({ units: U(), settings: S.d.settings })), undefined, true); close(); },
+  copyBoard() { const d = M.clone(S.d); d.name = (d.name + ' copy').slice(0, 60); open(d); close(); toast('You are now on the copy'); },
+  async copyLink() { try { await navigator.clipboard.writeText($('#link').value); toast('Link copied'); } catch { $('#link').select(); toast(document.execCommand('copy') ? 'Link copied' : 'Copy the selected link'); } },
+  sendLink() { navigator.share({ title: S.d.name, url: $('#link').value }).catch(() => {}); },
+  file() { close(); download(new Blob([JSON.stringify(S.d, null, 1)], { type: 'application/json' }), fileName('.json')); },
+  png() { close(); savePng().catch(() => toast('The picture could not be made in this browser.')); },
+  print() { if ($('#sheet').open) close(); $('#print').innerHTML = printHtml(S.d); const t = document.title; document.title = S.d.name + ' cut list'; setTimeout(() => { window.print(); document.title = t; }, 60); },
+  addWood() { commit(d => d.woods.push({ id: 'w' + store.newId(), name: 'New wood', color: '#a0764a', sap: '#e3cfa8', lb: 45, price: 0 })); woodsSheet(); $('#sheet .wood-edit').lastElementChild.scrollIntoView(); },
+  delWood(i) { commit(d => d.woods.splice(i, 1)); woodsSheet(); },
+  saveWoods() { store.set('woods', S.d.woods); toast('Saved for new boards'); },
+  resetWoods() { commit(d => { for (const w of M.defaultWoods()) { const m = d.woods.find(x => x.id === w.id); if (m) Object.assign(m, { name: w.name, color: w.color, sap: w.sap }); else d.woods.push(w); } }); woodsSheet(); },
+};
+function choose(accept, done) { const i = document.createElement('input'); i.type = 'file'; i.accept = accept; i.onchange = () => i.files[0] && done(i.files[0]); i.click(); }
+
+// ---- drawing the page ----
+function theme() {
+  const dark = prefs.theme === 'dark' || (prefs.theme === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches);
+  document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+  $('meta[name=theme-color]').content = dark ? '#1d1c1a' : '#f3f2ef';
+}
+function drawBoard(c = cutList(S.d)) {
+  const sel = S.tab === 'rows' && S.sel >= 0 ? c.layout.rows.flatMap((r, i) => (r.seq === S.sel ? [i] : [])) : [];
+  $('#view').innerHTML = boardSvg(S.d, { ...prefs.view, sel, layout: c.layout });
+  const bad = c.warnings.filter(w => w.bad).length;
+  $('#stats').innerHTML = `<b>${f(c.width)} x ${f(c.length)}${U() === 'mm' ? ' mm' : '"'}</b><span>${c.layout.rows.length} rows</span><span>${c.weight.toFixed(1)} lb</span>${c.warnings.length ? `<button class="${bad ? 'bad' : 'warn'}" data-act="tab" data-arg="cut">${c.warnings.length} to check</button>` : ''}`;
+}
+let queued;
+const later = () => { queued ??= setTimeout(render); };     // after the browser has moved the focus to the next field
+function render() {
+  clearTimeout(queued); queued = undefined;
+  const c = cutList(S.d), k = document.activeElement?.dataset?.k, v = prefs.view;
+  $('#app').dataset.tab = S.tab; $('#app').dataset.sub = S.sub;
+  $('#top').innerHTML = `<button class="title" data-act="boards"><b>${esc(S.d.name)}</b>${ic('down')}</button><span class="grow"></span>${btn('undo', 'undo', 'Undo', '', S.undo.length ? '' : 'off')}${btn('redo', 'redo', 'Redo', '', S.redo.length ? '' : 'off')}${btn('share', 'share', 'Share')}${btn('menu', 'menu', 'Menu')}`;
+  $('#nav').innerHTML = TABS.map(([t, n]) => `<button data-act="tab" data-arg="${t}" ${t === S.tab ? 'aria-current="page"' : ''}>${ic(t)}<span>${n}</span></button>`).join('');
+  $('#tools').innerHTML = [['three', 'cube', '3D view'], ['grain', 'grain', 'Wood grain'], ['lines', 'grid', 'Glue lines'], ['rotate', 'turn', 'Rotate the view']].map(([a, i, n]) => `<button class="icon-btn" data-act="view" data-arg="${a}" aria-pressed="${v[a]}" aria-label="${n}" title="${n}">${ic(i)}</button>`).join('');
+  drawBoard(c);
+  const top = $('#panel').scrollTop;
+  $('#panel').innerHTML = view[S.tab](); $('#panel').scrollTop = top;
+  $('#side').innerHTML = `${warnings(c)}<h2>Strips to cut</h2><div class="card table"><table><tbody>${c.groups.slice(0, 14).map(g => `<tr><td>${g.qty}</td><td>${swatch(wood(g.wood))}${esc(wood(g.wood).name)}</td><td>${f(g.rip)} x ${l(g.length)}</td></tr>`).join('')}${c.groups.length > 14 ? `<tr><td></td><td>${c.groups.length - 14} more sizes</td><td></td></tr>` : ''}</tbody></table></div>${lumber(c)}<button class="wide main" data-act="print">${ic('print')}Print or PDF</button>`;
+  if (k) document.querySelector(`[data-k="${CSS.escape(k)}"]`)?.focus({ preventScroll: true });
+}
+
+// ---- events ----
+document.addEventListener('click', e => {
+  if (e.target === $('#sheet')) return close();
+  const b = e.target.closest('[data-act]');
+  if (b && !b.disabled) return act[b.dataset.act](b.dataset.arg);
+  const r = e.target.closest('#view [data-row]');
+  if (r) { S.sel = layout(S.d).rows[r.dataset.row].seq; S.tab = 'rows'; render(); $(`.rows li[data-i="${S.sel}"]`)?.scrollIntoView({ block: 'nearest' }); }
+});
+document.addEventListener('change', e => {
+  const t = e.target, s = t.dataset;
+  if ('link' in s) return t.value.trim() && openLink(t.value.trim());
+  if (s.len) {
+    const v = parseLen(t.value, U()), signed = s.len.endsWith('.s'), zero = /settings/.test(s.len);
+    if (v === null || (!signed && (zero ? v < 0 : v <= 0))) { toast(`Try ${U() === 'mm' ? '38' : '1 1/2 or 1.5'}`); return later(); }
+    if (s.len === 'fit') { const k = v / panelWidth(S.d.panels[S.panel]); return commit(d => strips(d).forEach(x => { x.w *= k; })); }
+    return write(s.len, v);
+  }
+  if (s.num) { const v = parseFloat(t.value.replace(',', '.')); if (!Number.isFinite(v)) { toast('Enter a number'); return later(); } return write(s.num, v); }
+  if (s.txt) write(s.txt, t.value);
+});
+document.addEventListener('focusin', e => { if (e.target.matches('.stepper input, .dims input')) e.target.select(); });
+document.addEventListener('keydown', e => {
+  if (e.key === 'Enter' && e.target.matches('input')) e.target.blur();
+  if ((e.ctrlKey || e.metaKey) && !e.target.matches('input') && /^[zy]$/i.test(e.key)) { e.preventDefault(); e.shiftKey || e.key === 'y' ? act.redo() : act.undo(); }
+});
+
+// Dragging strips and rows, painting blocks, moving photo corners.
+let drag;
+document.addEventListener('pointerdown', e => {
+  const g = e.target.closest('[data-drag]');
+  if (g) { e.preventDefault(); const li = g.closest('li'); drag = { kind: 'list', li, from: +g.dataset.drag, y: e.clientY, items: [...li.parentNode.children], to: +g.dataset.drag }; li.classList.add('drag'); return; }
+  if (e.target.closest('#paint')) { e.preventDefault(); drag = { kind: 'paint' }; return paint(e); }
+  if (e.target.dataset?.corner) { e.preventDefault(); drag = { kind: 'corner', i: +e.target.dataset.corner }; }
+});
+function paint(e) {
+  const r = document.elementFromPoint(e.clientX, e.clientY);
+  if (!r?.dataset?.c) return;
+  const m = S.imp; m.cells[r.dataset.c] = m.brush; r.setAttribute('fill', wood(m.palette[m.brush].wood).color);
+}
+document.addEventListener('pointermove', e => {
+  if (!drag) return;
+  if (drag.kind === 'paint') return paint(e);
+  if (drag.kind === 'corner') {
+    const b = $('#corners').getBoundingClientRect(), m = S.imp, lim = v => Math.max(0, Math.min(1, v));
+    m.corners[drag.i] = [lim((e.clientX - b.left) / b.width) * m.photo.w, lim((e.clientY - b.top) / b.height) * m.photo.h];
+    $('#corners').outerHTML = cornersSvg(); return;
+  }
+  drag.li.style.transform = `translateY(${e.clientY - drag.y}px)`;
+  let to = 0;
+  drag.items.forEach((x, i) => { if (i === drag.from) return; const r = x.getBoundingClientRect(); if (e.clientY > r.top + r.height / 2) to++; x.classList.remove('over', 'under'); });
+  drag.to = to;
+  const mark = drag.items.filter(x => x !== drag.li);
+  if (to < mark.length) mark[to].classList.add('over'); else mark.at(-1)?.classList.add('under');
+});
+function drop(e) {
+  if (!drag) return;
+  const g = drag; drag = null;
+  if (g.kind !== 'list') return;
+  if (g.to === g.from || e.type === 'pointercancel') return render();
+  const rows = g.li.closest('.rows');
+  commit(d => move(rows ? d.seq : strips(d), g.from, g.to)); S.open = -1; S.sel = -1;
+}
+document.addEventListener('pointerup', drop); document.addEventListener('pointercancel', drop);
+document.addEventListener('dragstart', e => e.preventDefault());
+
+// ---- start ----
+async function start() {
+  matchMedia('(prefers-color-scheme: dark)').addEventListener('change', theme); theme();
+  const code = (location.hash.match(/d=(.+)/) || [])[1];
+  let tab; try { tab = JSON.parse(sessionStorage.getItem('cbd.tab')); } catch { /* storage is off */ }
+  let rec = null, broken = false;
+  if (code && tab?.code === code) rec = store.load(tab.id);       // a plain reload: the saved copy may be newer than the link
+  if (code && !rec) {
+    try {
+      const d = await M.decode(code);
+      for (const r of store.all()) if (await M.encode(r.d) === code) { rec = r; break; }
+      rec ??= { id: store.newId(), d: withLibrary(d), idea: false };
+    } catch { broken = true; }
+  }
+  rec ??= store.load(store.get('current', '')) || store.all()[0] || { id: store.newId(), d: withLibrary(M.newDesign()), idea: true };
+  open(rec.d, rec.id, rec.idea);
+  if (broken) toast('That link is incomplete or damaged, so it was not opened. Copy it again from the board.');
+  addEventListener('hashchange', () => { const c = (location.hash.match(/d=(.+)/) || [])[1]; if (c && c !== S.link) openLink(location.hash); });
+  if ('serviceWorker' in navigator && location.hostname !== 'localhost') navigator.serviceWorker.register('sw.js').catch(() => {});
+}
+start();

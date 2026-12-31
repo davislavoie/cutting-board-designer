@@ -1,0 +1,126 @@
+// SVG drawings, as strings. Every drawing is self-contained so it can also be saved as an image.
+import { layout, panelPolys, facePolys, clipX, apply, edges } from './geometry.js';
+import { letter } from './model.js';
+import { fmtNum } from './units.js';
+
+export const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+const n = v => +v.toFixed(4), pt = pts => pts.map(p => p.map(n).join(',')).join(' ');
+let uid = 0;
+
+const hash = (a, b) => { let h = Math.imul(a + 11, 0x9e3779b1) ^ Math.imul(b + 7, 0x85ebca6b); h ^= h >>> 13; return (Math.imul(h, 0xc2b2ae35) >>> 0) / 4294967296; };
+export function shade(hex, k) {
+  const v = parseInt(hex.slice(1), 16), f = c => Math.max(0, Math.min(255, Math.round(c * (1 + k)))).toString(16).padStart(2, '0');
+  return '#' + f(v >> 16) + f(v >> 8 & 255) + f(v & 255);
+}
+
+/** Growth rings: circles around a center somewhere outside the strip. The same strip gives the same rings in every slice, as in real wood. */
+function rings(pi, si, x0, x1, T) {
+  const a = hash(pi * 97 + si, 1) * Math.PI * 2, far = 1.2 + hash(pi * 97 + si, 2) * 3, gap = 0.09 + hash(pi * 97 + si, 3) * 0.08;
+  const cx = (x0 + x1) / 2 + Math.cos(a) * far, cy = T / 2 + Math.sin(a) * far, reach = Math.hypot(x1 - x0, T) / 2;
+  let path = '';
+  for (let r = Math.max(gap, far - reach), i = 0; r < far + reach; r += gap * (0.7 + 0.6 * hash(si + i, 4)), i++) path += `M${n(cx - r)} ${n(cy)}a${n(r)} ${n(r)} 0 1 0 ${n(2 * r)} 0a${n(r)} ${n(r)} 0 1 0 ${n(-2 * r)} 0`;
+  return path;
+}
+
+function panelDefs(d, id, { grain, lines }) {
+  const wood = Object.fromEntries(d.woods.map(w => [w.id, w]));
+  return d.panels.map((p, i) => {
+    let clips = '', body = '';
+    panelPolys(p).forEach((q, k) => {
+      const w = wood[p.strips[q.strip].wood], base = q.sap ? w.sap : w.color;
+      const fill = grain ? shade(base, (hash(i * 31 + q.strip, 5) - 0.5) * 0.12) : base;
+      // A hairline in the same color hides the gaps browsers leave between touching shapes.
+      body += `<polygon points="${pt(q.pts)}" fill="${fill}" stroke="${lines ? '#1a120b' : fill}" stroke-width="${lines ? 0.025 : 0.012}"/>`;
+      if (grain) {
+        const xs = q.pts.map(a => a[0]);
+        clips += `<clipPath id="${id}c${i}_${k}"><polygon points="${pt(q.pts)}"/></clipPath>`;
+        body += `<path clip-path="url(#${id}c${i}_${k})" d="${rings(i, q.strip, Math.min(...xs), Math.max(...xs), p.thick)}" fill="none" stroke="#2a1608" stroke-opacity=".17" stroke-width=".03"/>`;
+      }
+    });
+    return clips + `<g id="${id}p${i}">${body}</g>`;
+  }).join('');
+}
+
+/** The finished board. o: {three, grain, lines, rotate, sel (rows to highlight), pad} */
+export function boardSvg(d, o = {}) {
+  const L = o.layout || layout(d), id = 'b' + ++uid + '_', { w, h } = L, s = d.settings;
+  if (w <= 0 || h <= 0) return '<svg viewBox="0 0 10 10"></svg>';
+  const defs = panelDefs(d, id, o);
+  const uses = L.rows.map((r, i) => `<use href="#${id}p${r.p}" transform="matrix(${r.m.map(n).join(' ')})" data-row="${i}"/>`).join('');
+  const rc = o.three ? 0 : Math.min(s.corner, w / 2, h / 2);
+  const g = s.groove && s.grooveInset * 2 + s.groove < Math.min(w, h) ? s.grooveInset + s.groove / 2 : 0;
+  const groove = g ? `<rect x="${n(g)}" y="${n(g)}" width="${n(w - 2 * g)}" height="${n(h - 2 * g)}" rx="${n(Math.max(0.3, rc - g))}" fill="none" stroke="#1c0f05" stroke-opacity=".34" stroke-width="${n(s.groove)}"/><rect x="${n(g)}" y="${n(g + s.groove * 0.3)}" width="${n(w - 2 * g)}" height="${n(h - 2 * g)}" rx="${n(Math.max(0.3, rc - g))}" fill="none" stroke="#fff" stroke-opacity=".16" stroke-width="${n(s.groove * 0.25)}"/>` : '';
+  const sel = (o.sel || []).map(i => L.rows[i]).filter(Boolean).map(r => `<rect x="0" y="${n(r.y)}" width="${n(w)}" height="${n(r.h)}" fill="none" stroke="#f7b538" stroke-width="${n(Math.max(w, h) / 110)}"/>`).join('');
+  const face = `<g clip-path="url(#${id}f)">${uses}${groove}</g>${sel}`;
+  const clip = `<clipPath id="${id}f"><rect width="${n(w)}" height="${n(h)}" rx="${n(rc)}"/></clipPath>`;
+  let box, body;
+  if (!o.three) {
+    const p = o.pad ?? 0.15;
+    box = o.rotate ? [-p, -p, h + 2 * p, w + 2 * p] : [-p, -p, w + 2 * p, h + 2 * p];
+    body = o.rotate ? `<g transform="matrix(0 -1 1 0 0 ${n(w)})">${face}</g>` : face;
+  } else {
+    const X = o.rotate ? [0.6, -0.42] : [0.86, 0.3], Y = o.rotate ? [0.86, 0.3] : [-0.6, 0.42], t = s.thick * 0.85;
+    const M = [...X, ...Y, 0, 0], P = (x, y) => apply(M, [x, y]);
+    // The two sides you can see: the end of the last row, and one end of every row.
+    const sideX = o.rotate ? 0 : w, wood = Object.fromEntries(d.woods.map(z => [z.id, z]));
+    let sides = '';
+    const wall = (a, b, color, k) => { const p = P(...a), q = P(...b); const f = shade(color, k); sides += `<polygon points="${pt([p, q, [q[0], q[1] + t], [p[0], p[1] + t]])}" fill="${f}" stroke="${f}" stroke-width=".02"/>`; };
+    for (const q of facePolys(d, L)) {
+      const color = q.sap ? wood[q.wood].sap : wood[q.wood].color;
+      q.pts.forEach((a, i) => {
+        const b = q.pts[(i + 1) % q.pts.length], on = (v, u, k) => Math.abs(v[k] - u) < 1e-6;
+        if (on(a, h, 1) && on(b, h, 1)) wall(a, b, color, -0.22);
+        if (on(a, sideX, 0) && on(b, sideX, 0)) wall(a, b, color, -0.38);
+      });
+    }
+    const c = [P(0, 0), P(w, 0), P(w, h), P(0, h)], x = c.map(p => p[0]), y = c.map(p => p[1]), pad = Math.max(w, h) * 0.04;
+    box = [Math.min(...x) - pad, Math.min(...y) - pad, Math.max(...x) - Math.min(...x) + 2 * pad, Math.max(...y) - Math.min(...y) + t + 2 * pad];
+    const low = o.rotate ? [P(0, 0), P(0, h), P(w, h)] : [P(0, h), P(w, h), P(w, 0)];
+    body = `<polygon points="${pt(low.concat(low.map(p => [p[0], p[1] + t * 1.35]).reverse()))}" fill="#000" opacity=".16"/>${sides}<g transform="matrix(${M.map(n).join(' ')})">${face}</g>`;
+  }
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${box.map(n).join(' ')}" role="img" aria-label="${esc(d.name)}"><defs>${defs}${clip}</defs>${body}</svg>`;
+}
+
+/** A panel seen from its end, with strip numbers and widths when labels is on. */
+export function panelSvg(d, i, { labels = false, sel = -1 } = {}) {
+  const p = d.panels[i], e = edges(p), T = p.thick, x0 = Math.min(0, ...e.map(q => q.t)), x1 = Math.max(...e.map(q => Math.max(q.b, q.t)));
+  const wood = Object.fromEntries(d.woods.map(w => [w.id, w])), W = x1 - x0, H = labels ? T : Math.max(T, W / 9), fs = Math.min(0.42, W / 34), sy = H / T;
+  let out = '';
+  for (const q of panelPolys(p)) {
+    const w = wood[p.strips[q.strip].wood], c = q.sap ? w.sap : w.color;
+    out += `<polygon data-act="strip" data-arg="${q.strip}" points="${pt(q.pts.map(([x, y]) => [x, y * sy]))}" fill="${c}" stroke="${labels ? '#1a120b' : c}" stroke-width="${labels ? 0.03 : 0.012}"/>`;
+  }
+  if (sel >= 0 && e[sel + 1]) out += `<polygon points="${pt([[e[sel].b, 0], [e[sel + 1].b, 0], [e[sel + 1].t, H], [e[sel].t, H]])}" fill="none" stroke="#f7b538" stroke-width="${n(W / 90)}" pointer-events="none"/>`;
+  if (labels) p.strips.forEach((s, k) => {
+    const cx = n((e[k].b + e[k + 1].b) / 2), stag = k % 2 ? fs * 1.15 : 0;
+    out += `<text x="${cx}" y="${n(-0.15)}" font-size="${n(fs)}" text-anchor="middle" font-weight="600">${letter(i)}${k + 1}</text><text x="${cx}" y="${n(T + fs * 1.1 + stag)}" font-size="${n(fs * 0.85)}" text-anchor="middle">${fmtNum(s.w, d.units)}</text>`;
+  });
+  const top = labels ? fs * 1.5 : 0.05, bot = labels ? fs * 2.8 : 0.05;
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${[x0 - 0.05, -top, W + 0.1, H + top + bot].map(n).join(' ')}" class="panel-svg">${out}</svg>`;
+}
+
+/** One row as it sits on the board. */
+export function rowSvg(d, r) {
+  const p = d.panels[r.p], W = p.strips.reduce((a, s) => a + s.w, 0), T = p.thick, wood = Object.fromEntries(d.woods.map(w => [w.id, w])), up = r.t !== r.f;
+  const m = [r.t ? -1 : 1, 0, 0, up ? -1 : 1, r.t ? W : 0, up ? T : 0];
+  const body = panelPolys(p).map(q => { const w = wood[p.strips[q.strip].wood], c = q.sap ? w.sap : w.color; return `<polygon points="${pt(clipX(q.pts.map(a => apply(m, a)), 0, W))}" fill="${c}" stroke="${c}" stroke-width=".012"/>`; }).join('');
+  return `<svg viewBox="0 0 ${n(W)} ${n(T)}" preserveAspectRatio="none">${body}</svg>`;
+}
+
+/** The board with a number and panel next to each row, for the printout. */
+export function chartSvg(d, L) {
+  const fs = Math.min(0.62, ...L.rows.map(r => Math.max(0.3, r.h * 0.7))), side = fs * 7.5, id = 'c' + ++uid + '_';
+  let out = `<clipPath id="${id}f"><rect width="${n(L.w)}" height="${n(L.h)}"/></clipPath><g clip-path="url(#${id}f)">` + L.rows.map(r => `<use href="#${id}p${r.p}" transform="matrix(${r.m.map(n).join(' ')})"/>`).join('') + '</g>';
+  L.rows.forEach((r, i) => {
+    const y = n(r.y + r.h / 2 + fs * 0.35);
+    out += `<line x1="0" x2="${n(L.w)}" y1="${n(r.y)}" y2="${n(r.y)}" stroke="#1a120b" stroke-width=".04"/><text x="-.2" y="${y}" font-size="${n(fs)}" text-anchor="end">${i + 1}</text><text x="${n(L.w + 0.25)}" y="${y}" font-size="${n(fs)}">${letter(r.p)}${r.t ? ' turned' : ''}${r.f ? ' flip' : ''}</text>`;
+  });
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${[-fs * 2, -0.1, L.w + fs * 2 + side, L.h + 0.2].map(n).join(' ')}"><defs>${panelDefs(d, id, {})}</defs>${out}<rect width="${n(L.w)}" height="${n(L.h)}" fill="none" stroke="#1a120b" stroke-width=".06"/></svg>`;
+}
+
+/** How strips lie on a board from the stock. */
+export function stockSvg(b, d) {
+  const w = d.woods.find(x => x.id === b.wood), fs = Math.min(1.1, b.width / 5);
+  const cuts = b.cuts.map(c => `<rect x="${n(c.x)}" y="${n(c.y)}" width="${n(c.l)}" height="${n(c.w)}" fill="${w.color}" stroke="#1a120b" stroke-width=".08"/><text x="${n(c.x + 0.4)}" y="${n(c.y + c.w / 2 + Math.min(fs, c.w * 0.8) * 0.36)}" font-size="${n(Math.min(fs, c.w * 0.8))}" fill="#fff" stroke="#000" stroke-width=".12" paint-order="stroke">${esc(c.id)}</text>`).join('');
+  return `<svg viewBox="-.1 -.1 ${n(b.length + 0.2)} ${n(b.width + 0.2)}" class="stock-svg"><rect width="${n(b.length)}" height="${n(b.width)}" fill="${w.color}" opacity=".3"/>${cuts}</svg>`;
+}
