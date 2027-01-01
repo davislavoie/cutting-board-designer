@@ -1,14 +1,16 @@
 # Cutting Board Designer handoff (current state only)
-First full version built 31 Dec 2026. All tests pass. Rules: `CLAUDE.md`. Design and background: `docs/plan.md`.
+Updated 1 Jan 2027. All tests pass. Rules: `CLAUDE.md`. Design and background: `docs/plan.md`.
 
 ## State
+- Live at https://davislavoie.github.io/cutting-board-designer/ (GitHub Pages from `main`, so every push goes live in a minute or two). Nothing in progress, no open branches.
 - Public repo: `davislavoie/cutting-board-designer`, branch `main`. Commits here use Davis's GitHub noreply address (set in this repo's git config); keep it that way.
 - Not tried on a real iPhone or a real printer (tested in Chromium only).
 
 ## Next steps
-1. Davis turns on Pages: repo Settings > Pages > Deploy from a branch > `main`, `/ (root)`. Address: https://davislavoie.github.io/cutting-board-designer/
-2. Open the live site on a phone: check the link round trip, printing to PDF, and a photo import.
-3. Davis picks a license (none in the repo yet; no CBDJS code was copied, so any is possible).
+1. Waiting for Davis's yes: sync boards across devices through GitHub, plus a "Back up all boards" file button. Proposed: a separate **private** repo (this one is public), a fine-grained token that can only read and write that repo, pasted into the app once per device, never in chat or in files. Newest version of a board wins and the older one is kept as a copy. No "Sign in with GitHub": that needs a server. Needs `connect-src https://api.github.com` in the page's security policy (`index.html`).
+2. Asked, not answered: edge-grain boards as a real board type with their own cut list and steps.
+3. Davis tries on the iPhone: Print or PDF from the Home Screen app, importing a real photo of a board, the feel of dragging, how solid the glass bar looks.
+4. Davis picks a license (none in the repo yet; no CBDJS code was copied, so any is possible).
 
 ## Code map
 - `js/model.js` design data, checks on outside input, links. `geometry.js` shapes. `cutlist.js` cut list, steps, fitting strips on boards.
@@ -28,5 +30,6 @@ First full version built 31 Dec 2026. All tests pass. Rules: `CLAUDE.md`. Design
 - Edge grain is a view of one glued panel before crosscutting. The cut list and printout are always for the end-grain board; a cut list for an edge-grain board is not built.
 - Redraws replace HTML, so `later()` waits while a finger or mouse button is down (else the tap is lost), and a click first saves the text box being typed in.
 - New files must be added to the list in `sw.js` (a test checks).
+- Boards live in the browser's storage on each device. Clearing website data deletes them, Safari may delete them after about 7 days without a visit, and the Home Screen app has its own storage, separate from Safari. Never tell Davis to clear website data.
 - Prices are left out of links.
 - Not built: angled patterns from a photo, automatic block count in photos, cutting and re-gluing a finished end-grain board.

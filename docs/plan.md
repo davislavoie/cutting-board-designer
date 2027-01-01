@@ -1,6 +1,6 @@
 # Plan
 
-Agreed with Davis 31 Dec 2026. Steps 1 to 6 are built, except re-cut boards. See `HANDOFF.md`.
+Agreed with Davis 31 Dec 2026. Steps 1 to 6 are built, except re-cut boards. Current state and next steps: `HANDOFF.md`.
 
 ## How an end-grain board is made
 1. Glue strips side by side into an edge-grain **panel** (width = sum of strips).
