@@ -28,6 +28,7 @@ const ICON = {
   ideas: 'M12 3l2 6 6 2-6 2-2 6-2-6-6-2 6-2zM19 16v5M16.500 18.500h5', cut: 'M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01',
   undo: 'M9 7L4 12l5 5M4 12h10a6 6 0 0 1 6 6', redo: 'M15 7l5 5-5 5M20 12H10a6 6 0 0 0-6 6', menu: 'M5 12h.01M12 12h.01M19 12h.01', share: 'M12 15V4M8 7.500l4-4 4 4M5 12v7h14v-7',
   plus: 'M12 5v14M5 12h14', minus: 'M5 12h14', x: 'M6 6l12 12M18 6L6 18', up: 'M6 15l6-6 6 6', down: 'M6 9l6 6 6-6', copy: 'M9 9h11v11H9zM5 15H4V4h11v1', trash: 'M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13',
+  heart: 'M12 20C7 16.500 3.500 13.200 3.500 9.200A4.500 4.500 0 0 1 12 7a4.500 4.500 0 0 1 8.500 2.200C20.500 13.200 17 16.500 12 20z',
   grip: 'M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01', cube: 'M12 3l8 4.500v9L12 21l-8-4.500v-9zM4 7.500l8 4.500 8-4.500M12 12v9', grain: 'M4 20a16 16 0 0 1 16-16M4 14A10 10 0 0 1 14 4M4 9a5 5 0 0 0 5-5M10 20A10 10 0 0 1 20 10M16 20a4 4 0 0 1 4-4',
   grid: 'M4 4h16v16H4zM4 10h16M4 15h16M10 4v16M15 4v16', turn: 'M20 11a8 8 0 1 0-2 6M20 5v6h-6', print: 'M7 9V4h10v5M7 17H4V9h16v8h-3M7 14h10v6H7z', folder: 'M4 6h6l2 2h8v11H4z', image: 'M4 5h16v14H4zM4 16l5-5 4 4 3-3 4 4M15 9h.01', dice: 'M5 5h14v14H5zM9 9h.01M15 15h.01M15 9h.01M9 15h.01', check: 'M5 12l5 5 9-10',
 };
@@ -82,11 +83,31 @@ function step(from, to) {
 }
 function open(d, id = store.newId(), idea = false) { S.undo = []; S.redo = []; Object.assign(S, { d, id, idea, panel: 0, open: -1, sel: -1 }); saved(); render(); }
 /** Use an idea. A board you worked on is kept as it was; the idea becomes a new one. */
+const asBoard = d => M.normalize({ ...d, woods: S.d.woods, settings: S.d.settings, units: U() });
 function useIdea(d) {
+  const mine = keptBoards().get(pattern(d));
   S.undo.push(snapshot()); S.redo = [];
-  if (!S.idea) S.id = store.newId();
-  Object.assign(S, { d: M.normalize({ ...d, woods: S.d.woods, settings: S.d.settings, units: U() }), idea: true, panel: 0, open: -1, sel: -1 });
+  if (mine || !S.idea) S.id = mine || store.newId();
+  Object.assign(S, { d: mine ? store.load(mine).d : asBoard(d), idea: !mine, panel: 0, open: -1, sel: -1 });
   saved(); render();
+}
+
+// The heart on an idea is on when My boards has a board with exactly that pattern.
+const pattern = d => JSON.stringify([d.panels, d.seq, d.mode, d.count]);
+const keptBoards = () => new Map(store.all().filter(r => !r.idea).map(r => [pattern(r.d), r.id]));
+function keepIdea(d) {
+  const id = keptBoards().get(pattern(d));
+  if (!id) {
+    // The idea on screen already has a board; marking it is enough to stop the next idea from replacing it.
+    const here = S.idea && pattern(S.d) === pattern(d), to = here ? S.id : store.newId();
+    if (here) S.idea = false;
+    if (!store.save(to, here ? S.d : asBoard(d), false)) return toast('This browser is not saving. Open the idea and keep its link.');
+    render(); return toast('Saved to My boards', ['See it', 'boards']);
+  }
+  const r = store.load(id);
+  if (id === S.id) { S.idea = true; store.save(id, S.d, true); } else store.remove(id);
+  act.back = () => { if (id === S.id) S.idea = false; store.save(id, r.d, false); render(); toast('Saved again'); };
+  render(); toast(`Removed "${r.d.name}" from My boards`, ['Undo', 'back']);
 }
 
 // ---- small pieces ----
@@ -178,7 +199,7 @@ const view = {
 
   ideas() {
     const g = S.gen, sizes = `${field('Width', len('gen.width', g.width, 'width'))}${field('Length', len('gen.length', g.length, 'length'))}`;
-    const grid = list => `<div class="gallery">${list.map((d, i) => `<button data-act="idea" data-arg="${i}"><span>${boardSvg(d, { rotate: false })}</span><em>${esc(d.name)}</em></button>`).join('')}</div>`;
+    const have = keptBoards(), grid = list => `<div class="gallery">${list.map((d, i) => `<div><button data-act="idea" data-arg="${i}"><span>${boardSvg(d, { rotate: false })}</span><em>${esc(d.name)}</em></button><button class="icon-btn heart" data-act="keep" data-arg="${i}" aria-pressed="${have.has(pattern(d))}" aria-label="Save ${esc(d.name)}" title="Save to My boards">${ic('heart')}</button></div>`).join('')}</div>`;
     const body = {
       random: () => `<button class="wide main" data-act="roll">${ic('dice')}New ideas</button>${grid(S.ideas)}
         <button class="wide" data-act="vary">More like the board I have now</button>
@@ -392,6 +413,7 @@ const act = {
   sub(k) { S.sub = k; roll(false); render(); },
   roll() { roll(); render(); $('#panel').scrollTop = 0; },
   vary() { S.ideas = Array.from({ length: 12 }, (_, i) => C.vary(S.d, S.gen.woods, S.seed + i * 13 + Date.now() % 1e6)).filter(d => !cutList(d).warnings.some(w => w.bad)); render(); $('#panel').scrollTop = 0; },
+  keep(i) { keepIdea(S.ideas[i]); },
   idea(i) { useIdea(S.ideas[i]); },
   style(k) { S.gen.style = k; store.set('gen', S.gen); roll(false); render(); },
   genWood(id) { const w = S.gen.woods, i = w.indexOf(id); i < 0 ? w.push(id) : w.length > 1 && w.splice(i, 1); store.set('gen', S.gen); roll(false); render(); },
@@ -413,7 +435,7 @@ const act = {
   pickPhoto() { choose('image/*', loadPhoto); },
   load(id) { const r = store.load(id); if (r) { open(r.d, r.id, r.idea); close(); } },
   delBoard(id) {
-    const r = store.load(id); store.remove(id); act.back = () => { store.save(id, r.d, r.idea); toast('Restored'); if ($('#sheet').open) boardsSheet(); };
+    const r = store.load(id); store.remove(id); act.back = () => { store.save(id, r.d, r.idea); render(); toast('Restored'); if ($('#sheet').open) boardsSheet(); };
     if (id === S.id) { const n = store.all()[0]; n ? open(n.d, n.id, n.idea) : open(withLibrary(M.newDesign()), undefined, true); }
     boardsSheet(); toast('Board deleted', ['Undo', 'back']);
   },

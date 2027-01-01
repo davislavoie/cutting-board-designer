@@ -21,7 +21,7 @@ First full version built 31 Dec 2026. All tests pass. Rules: `CLAUDE.md`. Design
 
 ## Decisions
 - Links must always work (CBDJS lost Davis's boards). Checksum in every link, damaged ones are refused with a message, and a frozen link in the tests must never be edited. Adding fields is fine if `normalize()` gives old links a default.
-- An idea never overwrites a board that was worked on; it becomes a new board.
+- An idea never overwrites a board that was worked on; it becomes a new board. Opening idea after idea reuses one board, and the heart on an idea keeps it in My boards.
 - Reordering follows Apple's guidelines (Davis asked): the item sticks to the finger and is see-through, neighbors glide, edges scroll, cancel slides back, Reduce Motion is respected. `render()` waits while a drag is on.
 - Phone tab bar: floating glass capsule matching Track Map's `bottom-tabs` branch (Davis asked for the iOS look): outlined icons that fill when selected, sliding highlight. The page scrolls under it, so `#panel` has bottom padding. Glass is 90% solid because Chromium's blur leaks on a bar this thin.
 - Updates must show on the next reload: GitHub Pages lets browsers keep files for 10 minutes, so `sw.js` always asks the server and marks files `no-cache` (`tests/browser/fresh.mjs` checks this). An app left open offers an Update button.
