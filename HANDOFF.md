@@ -17,7 +17,7 @@ First full version built 31 Dec 2026. All tests pass. Rules: `CLAUDE.md`. Design
 
 ## Tests (no Node on the host)
 - Math: `docker run --rm -v "$PWD":/w:ro -w /w node:22-slim npm test`
-- App: `tests/browser/run.sh` (phone and desktop, screenshots and PDFs in `/tmp/pw`)
+- App: `tests/browser/run.sh` (about 2 min; screenshots and PDFs in `/tmp/pw`). `e2e` normal use, `bugs` every bug fixed so far acted out, `fresh` updates and offline, `monkey` random taps that check board, save and link agree (`SEED=12` repeats one, `SEEDS=7,8` picks some).
 
 ## Decisions
 - Links must always work (CBDJS lost Davis's boards). Checksum in every link, damaged ones are refused with a message, and a frozen link in the tests must never be edited. Adding fields is fine if `normalize()` gives old links a default.
@@ -26,5 +26,7 @@ First full version built 31 Dec 2026. All tests pass. Rules: `CLAUDE.md`. Design
 - Phone tab bar: floating glass capsule matching Track Map's `bottom-tabs` branch (Davis asked for the iOS look): outlined icons that fill when selected, sliding highlight. The page scrolls under it, so `#panel` has bottom padding. Glass is 90% solid because Chromium's blur leaks on a bar this thin.
 - Updates must show on the next reload: GitHub Pages lets browsers keep files for 10 minutes, so `sw.js` always asks the server and marks files `no-cache` (`tests/browser/fresh.mjs` checks this). An app left open offers an Update button.
 - Edge grain is a view of one glued panel before crosscutting. The cut list and printout are always for the end-grain board; a cut list for an edge-grain board is not built.
+- Redraws replace HTML, so `later()` waits while a finger or mouse button is down (else the tap is lost), and a click first saves the text box being typed in.
+- New files must be added to the list in `sw.js` (a test checks).
 - Prices are left out of links.
 - Not built: angled patterns from a photo, automatic block count in photos, cutting and re-gluing a finished end-grain board.

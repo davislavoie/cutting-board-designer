@@ -1,6 +1,8 @@
 // Works without internet (garages). Always tries the network first, so updates show up right away.
 const CACHE = 'cbd';
-self.addEventListener('install', () => self.skipWaiting());
+// Everything the app needs, so it works offline after a single visit. tests/core.test.js checks the list.
+const FILES = ['./', 'index.html', 'style.css', 'manifest.webmanifest', 'icon.svg', 'icon-180.png', 'icon-512.png', 'fonts/geist-400.woff2', 'fonts/geist-500.woff2', 'fonts/geist-600.woff2', 'js/app.js', 'js/create.js', 'js/cutlist.js', 'js/drag.js', 'js/geometry.js', 'js/model.js', 'js/print.js', 'js/render.js', 'js/store.js', 'js/units.js'];
+self.addEventListener('install', e => { self.skipWaiting(); e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'no-cache' }))))); });
 self.addEventListener('activate', e => e.waitUntil(self.clients.claim()));
 self.addEventListener('fetch', e => {
   if (e.request.method !== 'GET' || new URL(e.request.url).origin !== location.origin) return;

@@ -1,7 +1,7 @@
 // Things that make designs: random patterns, ideas from wood on hand, and reading a grid.
 import { strip, row, normalize, clone, SETTINGS } from './model.js';
 import { cutList, packStock } from './cutlist.js';
-import { layout } from './geometry.js';
+import { layout, lengthFor, resolveRows } from './geometry.js';
 import { snap } from './units.js';
 
 export function rng(seed) {
@@ -85,7 +85,7 @@ export function randomDesign(base, opts, seed) {
     d.seq = lock.strips ? Array.from({ length: 2 + Math.floor(r() * 3) }, () => row(Math.floor(r() * d.panels.length), r() < 0.5, r() < 0.5)) : g.seq;
     d.mode = 'repeat';
     if (g.custom && !lock.strips) d.mode = 'custom';
-  } else d.seq.forEach(x => { x.p %= d.panels.length; });
+  } else { d.seq.forEach(x => { x.p %= d.panels.length; }); d.count = Math.max(1, layout(base).rows.length); }
   const target = opts.length || 16;
   d.size = 'count';
   if (d.mode === 'custom' && !lock.rows) {
@@ -115,6 +115,18 @@ export function gallery(base, opts, seed, n = 12) {
   return out;
 }
 
+/** Quick no: a strip longer than any board, or more surface than the boards have. */
+function couldFit(d, stock) {
+  const rows = resolveRows(d), need = {};
+  const long = Math.max(...stock.map(s => s.length));
+  for (const [i, p] of d.panels.entries()) {
+    const n = rows.filter(r => r.p === i).length, L = lengthFor(n, d.settings);
+    if (L > long) return false;
+    for (const s of p.strips) need[s.wood] = (need[s.wood] || 0) + Math.min(s.w, p.thick) * L;
+  }
+  return Object.entries(need).every(([w, a]) => a <= stock.reduce((t, s) => t + (s.wood === w ? s.width * s.length * s.qty : 0), 0));
+}
+
 /** Random boards that can really be cut from the stock. Shrinks a board until it fits, and drops it if it gets too small. */
 export function fromStock(base, stock, opts, seed, n = 12) {
   const ids = [...new Set(stock.filter(s => s.qty > 0).map(s => s.wood))].filter(id => base.woods.some(w => w.id === id));
@@ -128,6 +140,7 @@ export function fromStock(base, stock, opts, seed, n = 12) {
     for (let k = rows; k >= Math.max(4, rows * 0.55); k--) {
       const d = clone(full);
       if (d.mode === 'custom') d.seq.length = k; else d.count = k;
+      if (!couldFit(d, real)) continue;
       const c = cutList(d);
       if (c.warnings.some(w => w.bad)) break;
       if (!packStock(c.strips, stock, d.settings.kerf).missing.length) { out.push(d); break; }

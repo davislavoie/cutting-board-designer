@@ -5,7 +5,7 @@ import { layout, panelWidth, lengthFor } from './geometry.js';
 import { cutList, packStock, rowName, steps } from './cutlist.js';
 import { boardSvg, edgeSvg, panelSvg, rowSvg, stockSvg, esc } from './render.js';
 import { parseLen, fmtNum, fmtLen, stepOf } from './units.js';
-import { dragList, dragging, slideSwap } from './drag.js';
+import { dragList, dragging, settle, slideSwap } from './drag.js';
 import { printHtml, bevel } from './print.js';
 
 const $ = s => document.querySelector(s);
@@ -67,8 +67,8 @@ function saved() {
   clearTimeout(saved.t); saved.t = setTimeout(writeLink, 250);
 }
 async function writeLink() {
-  const id = S.id, code = await M.encode(S.d);
-  if (id !== S.id) return;
+  const { id, d } = S, code = await M.encode(d);
+  if (id !== S.id || d !== S.d) return;
   S.link = code;
   history.replaceState(null, '', '#d=' + code);
   try { sessionStorage.setItem('cbd.tab', JSON.stringify({ id, code })); } catch { /* storage is off */ }
@@ -81,7 +81,18 @@ function step(from, to) {
   if (p.id !== S.id && S.idea) store.remove(S.id);     // leaving an untouched idea: don't keep it in the list
   Object.assign(S, p); saved(); render();
 }
-function open(d, id = store.newId(), idea = false) { S.undo = []; S.redo = []; Object.assign(S, { d, id, idea, panel: 0, open: -1, sel: -1 }); saved(); render(); }
+/** Woods on my wood list must exist on every board, also ones I made up on another board. */
+function withStock(d) {
+  const have = new Set(d.woods.map(w => w.id)), extra = store.get('stockWoods', []).filter(w => S.stock.some(s => s.wood === w.id) && !have.has(w.id));
+  return extra.length ? M.normalize({ ...d, woods: [...d.woods, ...extra] }) : d;
+}
+function saveStock() {
+  const old = new Map(store.get('stockWoods', []).map(w => [w.id, w]));
+  store.set('stock', S.stock); store.set('stockWoods', [...new Set(S.stock.map(s => s.wood))].map(id => S.d.woods.find(w => w.id === id) || old.get(id)).filter(Boolean));
+}
+/** A new board nobody touched isn't worth keeping in the list. */
+function dropBlank(next) { if (S.d && S.idea && S.id !== next && pattern(S.d) === pattern(M.newDesign())) store.remove(S.id); }
+function open(d, id = store.newId(), idea = false) { dropBlank(id); d = withStock(d); S.undo = []; S.redo = []; Object.assign(S, { d, id, idea, panel: 0, open: -1, sel: -1 }); saved(); render(); }
 /** Use an idea. A board you worked on is kept as it was; the idea becomes a new one. */
 const asBoard = d => M.normalize({ ...d, woods: S.d.woods, settings: S.d.settings, units: U() });
 function useIdea(d) {
@@ -98,10 +109,10 @@ const keptBoards = () => new Map(store.all().filter(r => !r.idea).map(r => [patt
 function keepIdea(d) {
   const id = keptBoards().get(pattern(d));
   if (!id) {
-    // The idea on screen already has a board; marking it is enough to stop the next idea from replacing it.
-    const here = S.idea && pattern(S.d) === pattern(d), to = here ? S.id : store.newId();
-    if (here) S.idea = false;
+    // The idea on screen moves to a board of its own, so neither the next idea nor undo can replace it.
+    const here = S.idea && pattern(S.d) === pattern(d), to = store.newId();
     if (!store.save(to, here ? S.d : asBoard(d), false)) return toast('This browser is not saving. Open the idea and keep its link.');
+    if (here) { store.remove(S.id); S.id = to; S.idea = false; saved(); }
     render(); return toast('Saved to My boards', ['See it', 'boards']);
   }
   const r = store.load(id);
@@ -112,9 +123,12 @@ function keepIdea(d) {
 
 // ---- small pieces ----
 let toastT;
+/** An open sheet covers and blocks everything outside it, so the message moves inside. */
+const TOAST = $('#toast');
+const place = () => { const el = TOAST, home = $('#sheet').open ? $('#sheet') : document.body; if (el.parentNode !== home) home.append(el); };
 function toast(text, action) {
-  $('#toast').innerHTML = `<span>${esc(text)}</span>${action ? `<button data-act="${action[1]}">${action[0]}</button>` : ''}`;
-  $('#toast').classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => $('#toast').classList.remove('on'), 4200);
+  place(); TOAST.innerHTML = `<span>${esc(text)}</span>${action ? `<button data-act="${action[1]}">${action[0]}</button>` : ''}`;
+  TOAST.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => TOAST.classList.remove('on'), 4200);
 }
 const btn = (act, icon, label, arg = '', cls = '') => `<button class="icon-btn ${cls}" data-act="${act}" data-arg="${arg}" aria-label="${label}" title="${label}">${ic(icon)}</button>`;
 const seg = (act, opts, val) => `<div class="seg">${opts.map(([k, t]) => `<button data-act="${act}" data-arg="${k}" aria-pressed="${k === val}">${t}</button>`).join('')}</div>`;
@@ -131,7 +145,7 @@ function write(path, v) {
   if (a.root === 'd') return commit(d => { a.in(d)[a.last] = v; });
   a.in(S[a.root])[a.last] = v;
   if (a.root === 'gen') { S.gen.width = Math.min(48, Math.max(3, S.gen.width)); S.gen.length = Math.min(72, Math.max(3, S.gen.length)); store.set('gen', S.gen); roll(false); }
-  if (a.root === 'stock') { S.stock = cleanStock(S.stock); store.set('stock', S.stock); if (S.sub === 'stock') roll(false); }
+  if (a.root === 'stock') { S.stock = cleanStock(S.stock); saveStock(); if (S.sub === 'stock') roll(false); }
   if (a.root === 'imp') resizeGrid();
   later();
 }
@@ -168,7 +182,7 @@ const view = {
 
   rows() {
     const d = S.d, n = d.panels.length, custom = d.mode === 'custom';
-    const presets = [['same', 'All the same'], ['turn', 'Turn every other'], ['flip', 'Flip every other'], ['both', 'Turn, flip, both'], ...(n > 1 ? [['alt', 'Alternate panels'], ['altturn', 'Alternate, then turned'], ['block', 'Two of each']] : []), ['brick', 'Shift every other'], ['random', 'Random order']];
+    const presets = [['same', 'Plain'], ['turn', 'Turn every other'], ['flip', 'Flip every other'], ['both', 'Turn, flip, both'], ...(n > 1 ? [['alt', 'Alternate panels'], ['altturn', 'Alternate, then turned'], ['block', 'Two of each']] : []), ['brick', 'Shift every other'], ['random', 'Random order']];
     return `
     <div class="card">${field('Size the board by', seg('size', [['count', 'Rows'], ['length', 'Wood length']], d.size))}
       ${d.size === 'count' ? (custom ? '' : field('Rows', num('d.count', d.count, 'rows'))) : d.panels.map((p, i) => field(`${n > 1 ? `Panel ${M.letter(i)} w` : 'W'}ood length`, len(`d.panels.${i}.length`, p.length, 'wood length'))).join('')}</div>
@@ -280,7 +294,7 @@ async function loadPhoto(file) {
   render();
 }
 async function openLink(text) {
-  const code = (String(text).match(/[#&]d=([^&\s]+)/) || [])[1];
+  const code = (String(text).match(/[#&]d=([\w-]+)/) || [])[1];
   try {
     const d = code ? await M.decode(code) : M.fromCbdjs(text);
     if (!d) return toast('That is not a link to a board.');
@@ -291,6 +305,8 @@ async function openLink(text) {
 // ---- ideas ----
 function roll(fresh = true) {
   if (fresh) S.seed = Math.floor(Math.random() * 1e9);
+  S.gen.woods = S.gen.woods.filter(id => S.d.woods.some(w => w.id === id));       // another board may not have them
+  if (!S.gen.woods.length) S.gen.woods = S.d.woods.slice(0, 3).map(w => w.id);
   if (S.sub === 'random') S.ideas = C.gallery(S.d, S.gen, S.seed);
   if (S.sub === 'stock') S.ideas = C.fromStock(S.d, S.stock, { width: S.gen.width, length: S.gen.length }, S.seed);
   if (S.sub === 'classics') S.ideas = C.classics(S.d);
@@ -306,8 +322,11 @@ function withLibrary(d) {
 let picked;
 function sheet(title, body, cls = '') {
   const el = $('#sheet');
+  // Finish any typing first: it can show a message, which must not be inside the sheet when that is rewritten.
+  document.activeElement?.blur(); document.body.append(TOAST);
   el.className = cls; el.innerHTML = `<div class="sheet-head"><h2>${title}</h2>${btn('close', 'x', 'Close')}</div><div class="sheet-body">${body}</div>`;
   if (!el.open) el.showModal();
+  place();
 }
 const close = () => $('#sheet').close();
 function pickWood(done, now) {
@@ -315,7 +334,7 @@ function pickWood(done, now) {
   sheet('Pick a wood', `<div class="woods">${S.d.woods.map(w => `<button data-act="picked" data-arg="${w.id}" aria-pressed="${w.id === now}"><i style="background:linear-gradient(90deg, ${w.color} 78%, ${w.sap} 78%)"></i>${esc(w.name)}</button>`).join('')}</div><button class="wide quiet" data-act="woods">Edit woods</button>`);
 }
 function woodsSheet() {
-  const used = M.usedWoods(S.d);
+  const used = new Set([...M.usedWoods(S.d), ...S.stock.map(s => s.wood)]);
   sheet('Woods', `<p class="note">Heartwood, sapwood, and price per board foot. Prices stay on this device.</p><div class="wood-edit">${S.d.woods.map((w, i) => `<div><input type="color" data-txt="d.woods.${i}.color" value="${w.color}" aria-label="${esc(w.name)} heartwood"><input type="color" data-txt="d.woods.${i}.sap" value="${w.sap}" aria-label="${esc(w.name)} sapwood"><input class="text" data-txt="d.woods.${i}.name" value="${esc(w.name)}" maxlength="40" aria-label="Name"><label>$<input data-num="d.woods.${i}.price" value="${w.price}" inputmode="decimal" aria-label="Price of ${esc(w.name)}"></label>${used.has(w.id) ? '<span class="icon-btn"></span>' : btn('delWood', 'trash', 'Remove ' + esc(w.name), i)}</div>`).join('')}</div>
     <button class="wide" data-act="addWood">${ic('plus')}Add a wood</button><div class="acts"><button data-act="saveWoods">Use for new boards</button><button data-act="resetWoods">Reset colors</button></div>`, 'tall');
 }
@@ -359,7 +378,7 @@ const act = {
   nextEdge() { S.panel = (S.panel + 1) % S.d.panels.length; S.open = -1; render(); },
   theme(k) { prefs.theme = k; store.set('prefs', prefs); theme(); menuSheet(); },
   panel(k) { S.panel = +k; S.open = -1; render(); },
-  addPanel() { if (S.d.panels.length >= 26) return; commit(d => { const p = M.clone(d.panels[S.panel]); const ids = [...new Set(p.strips.map(s => s.wood))]; if (ids.length > 1) p.strips.forEach(s => { s.wood = ids[(ids.indexOf(s.wood) + 1) % ids.length]; }); d.panels.push(p); if (d.mode === 'repeat') d.seq.push(M.row(d.panels.length - 1)); }); S.panel = S.d.panels.length - 1; S.open = -1; toast(`Panel ${M.letter(S.panel)} added, with the woods swapped. Set its order in Rows.`); },
+  addPanel() { if (S.d.panels.length >= 26) return toast('26 panels is the most.'); commit(d => { const p = M.clone(d.panels[S.panel]); const ids = [...new Set(p.strips.map(s => s.wood))]; if (ids.length > 1) p.strips.forEach(s => { s.wood = ids[(ids.indexOf(s.wood) + 1) % ids.length]; }); d.panels.push(p); if (d.mode === 'repeat') d.seq.push(M.row(d.panels.length - 1)); }); S.panel = S.d.panels.length - 1; S.open = -1; toast(`Panel ${M.letter(S.panel)} added, with the woods swapped. Set its order in Rows.`); },
   copyPanel() { commit(d => { d.panels.push(M.clone(d.panels[S.panel])); }); S.panel = S.d.panels.length - 1; toast(`Copied to panel ${M.letter(S.panel)}. Add it in Rows.`); },
   delPanel() { commit(d => M.removePanel(d, S.panel)); toast('Panel deleted', ['Undo', 'undo']); },
   strip(k) { S.open = S.open === +k ? -1 : +k; render(); },
@@ -388,9 +407,12 @@ const act = {
     const n = S.d.panels.length, r = M.row, each = fn => Array.from({ length: n }, (_, i) => fn(i));
     commit(d => {
       const count = layout(d).rows.length || d.count;
-      const seq = { same: () => [r(S.panel)], turn: () => [r(S.panel), r(S.panel, true)], flip: () => [r(S.panel), r(S.panel, false, true)], both: () => [r(S.panel), r(S.panel, true), r(S.panel, false, true), r(S.panel, true, true)],
+      // These change how rows are turned and keep the order of the panels, repeating it until the pattern comes out even.
+      const order = d.seq.map(x => r(x.p)), base = C.shortest(order) || order;
+      const over = (n, fn) => { let a = base; while (a.length % n && a.length * 2 <= M.MAX.rows) a = [...a, ...base]; return a.map((x, i) => fn(x.p, i % n)); };
+      const seq = { same: () => base, turn: () => over(2, (p, i) => r(p, i === 1)), flip: () => over(2, (p, i) => r(p, false, i === 1)), both: () => over(4, (p, i) => r(p, i % 2 === 1, i > 1)),
         alt: () => each(i => r(i)), altturn: () => [...each(i => r(i)), ...each(i => r(i, true))], block: () => each(i => [r(i), r(i, true)]).flat(),
-        brick: () => { const w = d.panels[S.panel].strips[0].w; return [r(S.panel), r(S.panel, false, false, w / 2)]; }, random: () => Array.from({ length: count }, () => r(Math.floor(Math.random() * n), Math.random() < 0.5, Math.random() < 0.5)) }[k]();
+        brick: () => { const w = d.panels[base[0].p].strips[0].w; return over(2, (p, i) => r(p, false, false, i ? w / 2 : 0)); }, random: () => Array.from({ length: count }, () => r(Math.floor(Math.random() * n), Math.random() < 0.5, Math.random() < 0.5)) }[k]();
       if (d.size === 'count') d.count = count;
       d.mode = k === 'random' ? 'custom' : 'repeat'; if (k === 'random') d.size = 'count'; d.seq = seq;
     }); S.sel = -1;
@@ -418,8 +440,8 @@ const act = {
   style(k) { S.gen.style = k; store.set('gen', S.gen); roll(false); render(); },
   genWood(id) { const w = S.gen.woods, i = w.indexOf(id); i < 0 ? w.push(id) : w.length > 1 && w.splice(i, 1); store.set('gen', S.gen); roll(false); render(); },
   lock(k) { S.gen.lock[k] = !S.gen.lock[k]; store.set('gen', S.gen); roll(false); render(); },
-  addStock() { const z = S.stock.at(-1); S.stock.push(z ? { ...z } : { wood: S.d.panels[0].strips[0].wood, thick: 1.25, width: 6, length: 48, qty: 1 }); store.set('stock', S.stock); roll(false); render(); },
-  delStock(i) { S.stock.splice(i, 1); store.set('stock', S.stock); roll(false); render(); },
+  addStock() { const z = S.stock.at(-1); S.stock.push(z ? { ...z } : { wood: S.d.panels[0].strips[0].wood, thick: 1.25, width: 6, length: 48, qty: 1 }); saveStock(); roll(false); render(); },
+  delStock(i) { S.stock.splice(i, 1); saveStock(); roll(false); render(); },
   stockWood(i) { pickWood(id => { write(`stock.${i}.wood`, id); }, S.stock[i].wood); },
   brush(i) { S.imp.brush = +i; render(); },
   brushWood() { const p = S.imp.palette[S.imp.brush]; pickWood(id => { p.wood = id; render(); }, p.wood); },
@@ -446,7 +468,7 @@ const act = {
   reload() { location.reload(); },
   file() { close(); download(new Blob([JSON.stringify(S.d, null, 1)], { type: 'application/json' }), fileName('.json')); },
   png() { close(); savePng().catch(() => toast('The picture could not be made in this browser.')); },
-  print() { if ($('#sheet').open) close(); $('#print').innerHTML = printHtml(S.d); const t = document.title; document.title = S.d.name + ' cut list'; setTimeout(() => { window.print(); document.title = t; }, 60); },
+  print() { if ($('#sheet').open) close(); $('#print').innerHTML = printHtml(S.d); document.title = S.d.name + ' cut list'; setTimeout(() => { window.print(); setTimeout(render, 2000); }, 60); },
   addWood() { commit(d => d.woods.push({ id: 'w' + store.newId(), name: 'New wood', color: '#a0764a', sap: '#e3cfa8', lb: 45, price: 0 })); woodsSheet(); $('#sheet .wood-edit').lastElementChild.scrollIntoView(); },
   delWood(i) { commit(d => d.woods.splice(i, 1)); woodsSheet(); },
   saveWoods() { store.set('woods', S.d.woods); toast('Saved for new boards'); },
@@ -472,11 +494,17 @@ function drawBoard(c = cutList(S.d), d = S.d) {
   } else $('#stats').innerHTML = `<b>${f(c.width)} x ${f(c.length)}${U() === 'mm' ? ' mm' : '"'}</b><span>${c.layout.rows.length} rows</span><span>${c.weight.toFixed(1)} lb</span>${c.warnings.length ? `<button class="${bad ? 'bad' : 'warn'}" data-act="tab" data-arg="cut">${c.warnings.length} to check</button>` : ''}`;
 }
 let queued;
-const later = () => { queued ??= setTimeout(render); };     // after the browser has moved the focus to the next field
+// Redraws after the browser has moved the focus to the next field, and never between pressing and releasing:
+// replacing a button under the finger makes the browser drop the tap.
+let pressed = false;
+const later = (tries = 0) => { queued ??= setTimeout(() => { queued = undefined; if (pressed && tries < 60) later(tries + 1); else render(); }, tries ? 20 : 0); };
+addEventListener('pointerdown', () => { pressed = true; }, true);
+for (const t of ['pointerup', 'pointercancel']) addEventListener(t, () => { pressed = false; }, true);
 function render() {
   clearTimeout(queued); queued = undefined;
   if (dragging()) return;                                   // the drop redraws; replacing the list now would drop the item
   const c = cutList(S.d), k = document.activeElement?.dataset?.k, v = prefs.view;
+  document.title = S.d.name + ' | Cutting Board Designer';
   $('#app').dataset.tab = S.tab; $('#app').dataset.sub = S.sub;
   $('#top').innerHTML = `<button class="title" data-act="boards"><b>${esc(S.d.name)}</b>${ic('down')}</button><span class="grow"></span>${btn('undo', 'undo', 'Undo', '', S.undo.length ? '' : 'off')}${btn('redo', 'redo', 'Redo', '', S.redo.length ? '' : 'off')}${btn('share', 'share', 'Share')}${btn('menu', 'menu', 'Menu')}`;
   if (!$('#nav').firstChild) $('#nav').innerHTML = TABS.map(([t, n]) => `<button data-act="tab" data-arg="${t}"><svg viewBox="0 0 24 24" aria-hidden="true">${NAV[t]}</svg><span>${n}</span></button>`).join('');
@@ -495,7 +523,12 @@ function render() {
 document.addEventListener('click', e => {
   if (e.target === $('#sheet')) return close();
   const b = e.target.closest('[data-act]');
-  if (b && !b.disabled) return act[b.dataset.act](b.dataset.arg);
+  if (b && !b.disabled) {
+    settle(); if (!b.isConnected) return;                    // the list was just redrawn: this button no longer stands for the same item
+    // Save what is being typed before acting. A tap on iPhone doesn't always leave the text box by itself.
+    const box = document.activeElement; if (box?.matches('input') && box !== b) box.blur();
+    return act[b.dataset.act](b.dataset.arg);
+  }
   const r = e.target.closest('#view [data-row]');
   if (r) { S.sel = layout(S.d).rows[r.dataset.row].seq; S.tab = 'rows'; render(); $(`.rows li[data-i="${S.sel}"]`)?.scrollIntoView({ block: 'nearest' }); }
 });
@@ -543,6 +576,7 @@ const drop = () => { drag = null; };
 document.addEventListener('pointerup', drop); document.addEventListener('pointercancel', drop);
 /** Drag a strip or a row. The board follows along while the finger is still down. */
 function sortList(e, li) {
+  document.activeElement?.blur();                            // a size still being typed counts
   const rows = !!li.closest('.rows'), list = d => (rows ? d.seq : strips(d)), key = rows ? 'sel' : 'open';
   // The open item stays open wherever it ends up.
   const follow = (i, from, to) => (i === from ? to : i > from && i <= to ? i - 1 : i < from && i >= to ? i + 1 : i);
@@ -550,7 +584,7 @@ function sortList(e, li) {
     onShift(from, to) {
       clearTimeout(sortList.t);
       sortList.t = setTimeout(() => { let d = M.clone(S.d); move(list(d), from, to); d = M.normalize(d); drawBoard(cutList(d), d);
-        if (!rows) $('.strip-map').innerHTML = panelSvg(d, S.panel, { sel: S.open < 0 ? -1 : follow(S.open, from, to) }); });
+        const map = $('.strip-map'); if (!rows && map) map.innerHTML = panelSvg(d, S.panel, { sel: S.open < 0 ? -1 : follow(S.open, from, to) }); });
     },
     onDrop(from, to) {
       clearTimeout(sortList.t);
@@ -560,6 +594,8 @@ function sortList(e, li) {
   });
 }
 document.addEventListener('dragstart', e => e.preventDefault());
+
+$('#sheet').addEventListener('close', place);
 
 // ---- start ----
 /** A phone keeps an app open for days. When it comes back to the front, offer the new version if there is one. */
@@ -574,7 +610,7 @@ async function watchVersion() {
 }
 async function start() {
   matchMedia('(prefers-color-scheme: dark)').addEventListener('change', theme); theme();
-  const code = (location.hash.match(/d=(.+)/) || [])[1];
+  const code = (location.hash.match(/d=([\w-]+)/) || [])[1];
   let tab; try { tab = JSON.parse(sessionStorage.getItem('cbd.tab')); } catch { /* storage is off */ }
   let rec = null, broken = false;
   if (code && tab?.code === code) rec = store.load(tab.id);       // a plain reload: the saved copy may be newer than the link
@@ -588,7 +624,7 @@ async function start() {
   rec ??= store.load(store.get('current', '')) || store.all()[0] || { id: store.newId(), d: withLibrary(M.newDesign()), idea: true };
   open(rec.d, rec.id, rec.idea);
   if (broken) toast('That link is incomplete or damaged, so it was not opened. Copy it again from the board.');
-  addEventListener('hashchange', () => { const c = (location.hash.match(/d=(.+)/) || [])[1]; if (c && c !== S.link) openLink(location.hash); });
+  addEventListener('hashchange', () => { const c = (location.hash.match(/d=([\w-]+)/) || [])[1]; if (c && c !== S.link) openLink(location.hash); });
   if ('serviceWorker' in navigator && location.hostname !== 'localhost') navigator.serviceWorker.register('sw.js').catch(() => {});
   watchVersion();
 }

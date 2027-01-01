@@ -4,6 +4,17 @@ const EDGE = 64, START = 3, SETTLE = 280;
 const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 let now = null;
 
+/** Settling redraws the list under a press that has just begun, and the browser then forgets the click. Give it back. */
+function rescue(down) {
+  let came = false;
+  const seen = () => { came = true; };
+  addEventListener('click', seen, { capture: true, once: true });
+  addEventListener('pointerup', up => setTimeout(() => {
+    removeEventListener('click', seen, true);
+    if (!came && Math.hypot(up.clientX - down.clientX, up.clientY - down.clientY) < 10) document.elementFromPoint(up.clientX, up.clientY)?.closest('button, input')?.click();
+  }, 80), { capture: true, once: true });
+}
+
 /** Where the item would land. A neighbor gives way once the item's leading edge passes its middle. */
 export function target(boxes, from, dy) {
   const me = boxes[from], top = me.top + dy, bottom = top + me.h;
@@ -60,6 +71,7 @@ export function dragList(e, li, scroller, { onShift, onDrop }) {
     for (const [t, f] of on) removeEventListener(t, f, true);
     onDrop(from, g.to);
   };
+  g.finish = finish;
   const land = back => {
     if (g.landing) return;
     if (!g.lifted) { now = null; for (const [t, f] of on) removeEventListener(t, f, true); return; }
@@ -73,12 +85,14 @@ export function dragList(e, li, scroller, { onShift, onDrop }) {
     ['pointerup', ev => ev.pointerId === g.id && land(false)],
     ['pointercancel', ev => ev.pointerId === g.id && land(true)],
     ['keydown', ev => { if (ev.key === 'Escape' && g.lifted) { ev.preventDefault(); land(true); } }],
-    ['pointerdown', () => g.landing && finish()],        // never make anyone wait for the landing
+    ['pointerdown', ev => { if (g.landing) { finish(); rescue(ev); } }],        // never make anyone wait for the landing
   ];
   for (const [t, f] of on) addEventListener(t, f, true);
   requestAnimationFrame(frame);
 }
 export const dragging = () => !!now;
+/** Put an item that is still sliding into place where it belongs, now. */
+export const settle = () => now?.landing && now.finish();
 
 /** Slide two neighbors past each other after an Up or Down button. Call it with the new list on the page. */
 export function slideSwap(list, from, to) {

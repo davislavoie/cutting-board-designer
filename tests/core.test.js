@@ -172,6 +172,11 @@ test('dragging: the landing spot, with items of different heights', () => {
   for (let f = 0; f < 5; f++) for (let t = 0; t < 5; t++) assert.equal(target(boxes, f, offset(boxes, f, t)), t);
 });
 
+test('offline list has every file', async () => {
+  const fs = await import('node:fs'), sw = fs.readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
+  for (const dir of ['js', 'fonts']) for (const f of fs.readdirSync(new URL(`../${dir}`, import.meta.url))) if (/\.(js|woff2)$/.test(f)) assert.ok(sw.includes(`'${dir}/${f}'`), f);
+});
+
 // Never edit this link. If this test fails, people's saved boards no longer open.
 test('links: one saved with the first version still opens', async () => {
   const d = await decode('zm9vqgueJydks-K2zAQxl9l-XpVg-1Ym3QeoLS3Hgo9lD3I1tgxq0iuJK9hQ969KLGVLAQKPUmjme83_3TCG6gUsOrIIHz17p3tU-OU1xCY7BADCIOFwOycDqDfJwwahKMaDSMrvymvn9a31hnnQfikmlZzB4GgxmR3pe6aRDYNqK7PYoHNytgp3mi_VjuTZLPV1f5Gapum2KuFtN1n0jj50fCBlb_D_fjwmJnPuurk7sbUX9pa1QtTPp9fBALHONg-gE6Ih6F9BZUbKfDKvgMVm7KSAp1RMbLNNlv90w_HZEuB0Sg72D57ZxUig6oiVeIt--TZ7qRA7517Y1CxXr_bwDG5d_IsMCrL5rqBXEoCGrZ9PICqWiBEP4zXmLSvuz3Na7iyvWFQLde-0wDmSxFpiovs4xxnUPVAaR5K8zJn0DarPv9_wn9J71qsNrcOiweil-tS_1wmNF5iIqhTJrBAl28BVKQEDyKin5aAjUywo9Ppi3keWaXKw_Ce7NZN9vrZ0kllff4LGKECIAz');
