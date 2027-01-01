@@ -19,7 +19,7 @@ Updated 1 Jan 2027. All tests pass. Rules: `CLAUDE.md`. Design and background: `
 
 ## Tests (no Node on the host)
 - Math: `docker run --rm -v "$PWD":/w:ro -w /w node:22-slim npm test`
-- App: `tests/browser/run.sh` (about 2 min; screenshots and PDFs in `/tmp/pw`). `e2e` normal use, `bugs` every bug fixed so far acted out, `fresh` updates and offline, `monkey` random taps that check board, save and link agree (`SEED=12` repeats one, `SEEDS=7,8` picks some).
+- App: `tests/browser/run.sh` (about 2 min; screenshots and PDFs in `/tmp/pw`). `e2e` normal use, `bugs` every bug fixed so far acted out, `fresh` updates and offline, `monkey` random taps that check board, save and link agree (`SEED=12` repeats one, `SEEDS=7,8` picks some). The `e2e` check "hearts after leaving" fails now and then, also before the grooves; not looked into yet. `monkey` reported 2 problems once on 1 Jan 2027 (details not captured) and was clean in the 5 repeats that finished; a sixth timed out loading the page.
 
 ## Decisions
 - Links must always work (CBDJS lost Davis's boards). Checksum in every link, damaged ones are refused with a message, and a frozen link in the tests must never be edited. Adding fields is fine if `normalize()` gives old links a default.
@@ -32,5 +32,7 @@ Updated 1 Jan 2027. All tests pass. Rules: `CLAUDE.md`. Design and background: `
 - New files must be added to the list in `sw.js` (a test checks).
 - Boards live in the browser's storage on each device. Clearing website data deletes them, Safari may delete them after about 7 days without a visit, and the Home Screen app has its own storage, separate from Safari. Never tell Davis to clear website data.
 - Grooves (Board tab): juice groove and handle grooves are on/off switches; a size of 0 means off. `grooves()` in `geometry.js` decides what fits. One that doesn't fit is never drawn or put in the steps, and gives a warning. Handles are dashed in the flat view (they are under the surface) and shown on the side in 3D.
+- The file picker's input must stay on the page while the picker is open (`choose()` in `app.js`): a loose one is the likely cause of Davis's photo doing nothing on the iPhone. Not confirmed on the phone yet.
+- Photo import: "Rows run the other way" is for boards whose slices stand upright in the photo. Offset blocks are read by counting half blocks. Similar colors still need fixing by hand.
 - Prices are left out of links.
 - Not built: angled patterns from a photo, automatic block count in photos, cutting and re-gluing a finished end-grain board.

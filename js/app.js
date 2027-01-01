@@ -273,9 +273,9 @@ function importView() {
   return `<div class="card">${field('Paste a link', `<input class="text" data-link data-k="link" placeholder="This app or CBDJS" aria-label="Link to a board">`)}
       <div class="acts"><button data-act="pickFile">${ic('folder')}Open a file</button><button data-act="pickPhoto">${ic('image')}Use a photo</button></div></div>
     <h2>${m.photo ? 'Line up the photo' : 'Draw a board'}</h2>
-    <p class="note">${m.photo ? 'Drag the corners to the corners of the board and set how many blocks it has each way. Then read the colors.' : 'Set the number of blocks and paint them. Works for boards made of straight blocks, not angled ones.'}</p>
+    <p class="note">${m.photo ? 'Drag the corners to the corners of the board and set how many blocks it has each way. Then read the colors. Rows are the glued slices: if they stand upright in the photo, tap Rows run the other way. If blocks are offset by half, count half blocks.' : 'Set the number of blocks and paint them. Works for boards made of straight blocks, not angled ones.'}</p>
     <div class="card">${field('Blocks across', num('imp.cols', m.cols, 'blocks across'))}${field('Rows', num('imp.rows', m.rows, 'rows'))}${m.photo ? field('Different woods', num('imp.k', m.k, 'woods')) : ''}</div>
-    ${m.photo ? `<div class="photo" style="aspect-ratio:${m.photo.w}/${m.photo.h}"><img src="${m.photo.url}" alt="Your photo">${lines}</div><button class="wide main" data-act="readPhoto">Read the colors</button><h2>Fix any wrong blocks</h2>` : ''}
+    ${m.photo ? `<div class="photo" style="aspect-ratio:${m.photo.w}/${m.photo.h}"><img src="${m.photo.url}" alt="Your photo">${lines}</div><button class="wide" data-act="turnPhoto">${ic('turn')}Rows run the other way</button><button class="wide main" data-act="readPhoto">Read the colors</button><h2>Fix any wrong blocks</h2>` : ''}
     <div class="chips">${m.palette.map((p, i) => `<button class="chip-btn" data-act="brush" data-arg="${i}" aria-pressed="${i === m.brush}">${swatch(wood(p.wood))}${esc(wood(p.wood).name)}</button>`).join('')}<button class="chip-btn" data-act="brushWood">Change wood</button><button class="chip-btn" data-act="addBrush">${ic('plus')}Wood</button></div>
     <svg id="paint" viewBox="0 0 100 ${ch}" style="aspect-ratio:100/${ch}">${m.cells.map((c, i) => `<rect x="${(i % m.cols) * 100 / m.cols}" y="${Math.floor(i / m.cols) * ch / m.rows}" width="${100 / m.cols}" height="${ch / m.rows}" fill="${wood(m.palette[c]?.wood).color}" data-c="${i}"/>`).join('')}</svg>
     <div class="card">${field('Board width', len('imp.width', m.width, 'board width'))}${field('Board length', len('imp.length', m.length, 'board length'))}</div>
@@ -290,13 +290,13 @@ function cornersSvg() {
 }
 async function loadPhoto(file) {
   const url = URL.createObjectURL(file), img = new Image();
-  try { img.src = url; await img.decode(); } catch { URL.revokeObjectURL(url); return toast("This photo can't be opened here. Try a JPG or a screenshot of it."); }
+  try { await new Promise((ok, no) => { img.onload = ok; img.onerror = no; img.src = url; }); } catch { URL.revokeObjectURL(url); return toast("This photo can't be opened here. Try a JPG or a screenshot of it."); }
   const k = Math.min(1, 1400 / Math.max(img.naturalWidth, img.naturalHeight)), w = Math.round(img.naturalWidth * k), h = Math.round(img.naturalHeight * k), cv = document.createElement('canvas');
   cv.width = w; cv.height = h; const x = cv.getContext('2d', { willReadFrequently: true }); x.drawImage(img, 0, 0, w, h);
   if (S.imp.photo) URL.revokeObjectURL(S.imp.photo.url);
   S.imp.photo = { url, w, h, data: x.getImageData(0, 0, w, h).data };
   S.imp.corners = [[0.12, 0.12], [0.88, 0.12], [0.88, 0.88], [0.12, 0.88]].map(([a, b]) => [a * w, b * h]);
-  render();
+  render(); $('.photo')?.scrollIntoView({ block: 'center' }); toast('Now drag the corners onto the board');
 }
 async function openLink(text) {
   const code = (String(text).match(/[#&]d=([\w-]+)/) || [])[1];
@@ -454,6 +454,7 @@ const act = {
   brush(i) { S.imp.brush = +i; render(); },
   brushWood() { const p = S.imp.palette[S.imp.brush]; pickWood(id => { p.wood = id; render(); }, p.wood); },
   addBrush() { if (S.imp.palette.length < 12) pickWood(id => { S.imp.palette.push({ wood: id, color: wood(id).color }); S.imp.brush = S.imp.palette.length - 1; render(); }); },
+  turnPhoto() { const c = S.imp.corners; c.push(c.shift()); render(); },
   readPhoto() { const m = S.imp, r = C.readPhoto({ data: m.photo.data, width: m.photo.w, height: m.photo.h }, m.corners, m.cols, m.rows, m.k, S.d.woods); m.cells = r.cells; m.palette = r.palette; m.brush = 0; render(); $('#paint').scrollIntoView({ block: 'center' }); },
   useGrid() {
     const m = S.imp, d = C.gridToDesign(S.d, { ...m, cells: m.cells.map(c => wood(m.palette[c]?.wood).id) });
@@ -482,7 +483,13 @@ const act = {
   saveWoods() { store.set('woods', S.d.woods); toast('Saved for new boards'); },
   resetWoods() { commit(d => { for (const w of M.defaultWoods()) { const m = d.woods.find(x => x.id === w.id); if (m) Object.assign(m, { name: w.name, color: w.color, sap: w.sap }); else d.woods.push(w); } }); woodsSheet(); },
 };
-function choose(accept, done) { const i = document.createElement('input'); i.type = 'file'; i.accept = accept; i.onchange = () => i.files[0] && done(i.files[0]); i.click(); }
+/** The input has to be on the page while the picker is open: iPhones can throw away a loose one, and then the chosen file never arrives. */
+function choose(accept, done) {
+  $('#picker')?.remove();
+  const i = document.createElement('input'); i.type = 'file'; i.id = 'picker'; i.hidden = true; i.accept = accept;
+  i.onchange = () => { const file = i.files[0]; i.remove(); if (file) done(file); };
+  document.body.append(i); i.click();
+}
 
 // ---- drawing the page ----
 function theme() {
