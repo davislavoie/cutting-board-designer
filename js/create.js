@@ -190,53 +190,6 @@ export function gridToDesign(base, { cells, cols, rows, width, length }) {
   });
 }
 
-// ---- reading a photo ----
-/** Map the unit square onto four corners (top left, top right, bottom right, bottom left). */
-export function homography([a, b, c, d]) {
-  const dx1 = b[0] - c[0], dx2 = d[0] - c[0], dy1 = b[1] - c[1], dy2 = d[1] - c[1];
-  const sx = a[0] - b[0] + c[0] - d[0], sy = a[1] - b[1] + c[1] - d[1], den = dx1 * dy2 - dx2 * dy1;
-  const g = (sx * dy2 - dx2 * sy) / den, h = (dx1 * sy - sx * dy1) / den;
-  return (u, v) => { const w = g * u + h * v + 1; return [((b[0] - a[0] + g * b[0]) * u + (d[0] - a[0] + h * d[0]) * v + a[0]) / w, ((b[1] - a[1] + g * b[1]) * u + (d[1] - a[1] + h * d[1]) * v + a[1]) / w]; };
-}
-export function toLab(rgb) {
-  const [r, g, b] = rgb.map(v => { v /= 255; return v > 0.04045 ? ((v + 0.055) / 1.055) ** 2.4 : v / 12.92; });
-  const f = t => (t > 0.008856 ? Math.cbrt(t) : 7.787 * t + 16 / 116);
-  const x = f((0.4124 * r + 0.3576 * g + 0.1805 * b) / 0.95047), y = f(0.2126 * r + 0.7152 * g + 0.0722 * b), z = f((0.0193 * r + 0.1192 * g + 0.9505 * b) / 1.08883);
-  return [116 * y - 16, 500 * (x - y), 200 * (y - z)];
-}
-export const hexRgb = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
-const dist = (a, b) => a.reduce((s, v, i) => s + (v - b[i]) ** 2, 0);
-
-/** Read cell colors from pixels {data, width, height}, group them into k colors, and guess a wood for each. */
-export function readPhoto(img, corners, cols, rows, k, woods) {
-  const at = homography(corners), cells = [];
-  for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) {
-    const px = [[], [], []];
-    for (let j = 0; j < 7; j++) for (let i = 0; i < 7; i++) {
-      const [ix, iy] = at((x + 0.25 + i / 12) / cols, (y + 0.25 + j / 12) / rows).map(Math.round);
-      if (ix < 0 || iy < 0 || ix >= img.width || iy >= img.height) continue;
-      const o = (iy * img.width + ix) * 4;
-      for (let c = 0; c < 3; c++) px[c].push(img.data[o + c]);
-    }
-    cells.push(px.map(a => a.sort((m, n) => m - n)[a.length >> 1] ?? 128));    // the median ignores glare and glue lines
-  }
-  const lab = cells.map(toLab), mid = [lab[0]];
-  while (mid.length < Math.min(k, cells.length)) mid.push(lab.reduce((best, p) => { const s = Math.min(...mid.map(m => dist(p, m))); return s > best.s ? { s, p } : best; }, { s: -1 }).p);
-  let who = [];
-  for (let n = 0; n < 20; n++) {
-    who = lab.map(p => mid.reduce((b, m, i) => (dist(p, m) < dist(p, mid[b]) ? i : b), 0));
-    mid.forEach((_, i) => { const mine = lab.filter((_, j) => who[j] === i); if (mine.length) mid[i] = [0, 1, 2].map(c => mine.reduce((s, p) => s + p[c], 0) / mine.length); });
-  }
-  const palette = mid.map((m, i) => {
-    const mine = cells.filter((_, j) => who[j] === i), rgb = mine.length ? [0, 1, 2].map(c => Math.round(mine.reduce((s, p) => s + p[c], 0) / mine.length)) : [128, 128, 128];
-    return { color: '#' + rgb.map(v => v.toString(16).padStart(2, '0')).join(''), lab: m };
-  });
-  // Closest pairs first, and no wood used twice while others are left.
-  const pairs = palette.flatMap((p, i) => woods.map(w => ({ i, id: w.id, s: dist(p.lab, toLab(hexRgb(w.color))) }))).sort((a, b) => a.s - b.s), taken = new Set();
-  for (const { i, id } of pairs) if (!palette[i].wood && !taken.has(id)) { palette[i].wood = id; taken.add(id); }
-  return { cells: who, palette: palette.map(({ color, wood }) => ({ color, wood: wood ?? woods[0].id })) };
-}
-
 // ---- classics ----
 const seqs = { turn: [row(0), row(0, true)], flip: [row(0), row(0, false, true)] };
 const rep = (n, f) => Array.from({ length: n }, (_, i) => f(i));

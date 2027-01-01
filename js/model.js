@@ -98,6 +98,21 @@ export function normalize(d) {
 
 export const usedWoods = d => new Set(d.panels.flatMap(p => p.strips.map(s => s.wood)));
 
+/** Angles belong between two strips, so mirroring a panel moves each one to the strip before and changes its sign. */
+export const mirrored = a => [...a].reverse().map((s, i, r) => ({ ...s, angle: i < r.length - 1 ? -r[i + 1].angle || 0 : 0, sap: { l: 'r', r: 'l' }[s.sap] || s.sap }));
+/** The left half of a panel, mirrored onto the right. The width stays the same; the strip in the middle becomes as wide as it takes. */
+export function symmetric(a) {
+  const half = a.reduce((t, s) => t + s.w, 0) / 2;
+  let x = 0, m = 0; while (x + a[m].w < half - 1e-6) x += a[m++].w;
+  const left = clone(a.slice(0, m)), mid = { ...a[m], w: 2 * (half - x), sap: a[m].sap === 'all' ? 'all' : '' };
+  return [...left, ...mirrored([...left, mid])];
+}
+/** The top half of the board, mirrored onto the bottom. rows: every row, in order. */
+export function symmetricRows(panels, rows) {
+  const n = rows.length, flips = r => panels[r.p].strips.some(s => s.angle);      // straight strips look the same from both faces
+  return rows.map((r, i) => { const o = rows[n - 1 - i]; return i < n / 2 ? row(r.p, r.t, r.f, r.s) : row(o.p, o.t, flips(o) ? !o.f : o.f, o.s); });
+}
+
 /** Remove a panel and keep the rows pointing at the right ones. */
 export function removePanel(d, i) {
   d.panels.splice(i, 1);

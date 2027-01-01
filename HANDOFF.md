@@ -14,7 +14,7 @@ Updated 1 Jan 2027. All tests pass. Rules: `CLAUDE.md`. Design and background: `
 
 ## Code map
 - `js/model.js` design data, checks on outside input, links. `geometry.js` shapes. `cutlist.js` cut list, steps, fitting strips on boards.
-- `create.js` random styles, ideas from stock, grid and photo import, classics. `render.js` SVG drawings. `print.js` printout. `app.js` interface. `store.js` saved boards. `drag.js` reordering lists.
+- `create.js` random styles, ideas from stock, drawn grid, classics. `photo.js` reading a board from a photo. `render.js` SVG drawings. `print.js` printout. `app.js` interface. `store.js` saved boards. `drag.js` reordering lists.
 - Every change to a design goes through `commit()` in `app.js`.
 
 ## Tests (no Node on the host)
@@ -34,6 +34,8 @@ Updated 1 Jan 2027. All tests pass. Rules: `CLAUDE.md`. Design and background: `
 - Grooves (Board tab): the juice groove is switched on and off with the button by the board, next to 3D and glue lines (Davis asked), and its sizes show in the Board tab while it is on. It is saved with the board, unlike the other view buttons. Handle grooves switch in the Board tab. A size of 0 means off. `grooves()` in `geometry.js` decides what fits. One that doesn't fit is never drawn or put in the steps, and gives a warning. Handles are dashed in the flat view (they are under the surface) and shown on the side in 3D.
 - The file picker's input must stay on the page while the picker is open (`choose()` in `app.js`): a loose one made Davis's photo do nothing on the iPhone (fixed, confirmed on the phone).
 - Photo corners: never replace the circle during a drag, and `touchstart` on it is canceled, or an iPhone selects text instead. A magnifier (`#loupe`) shows the spot under the finger. Tried in Safari's engine, not yet confirmed on the phone.
-- Photo import: "Rows run the other way" is for boards whose slices stand upright in the photo. Offset blocks are read by counting half blocks. Similar colors still need fixing by hand.
+- Photo import (`photo.js`, rebuilt 1 Jan 2027, Davis asked for real edge detection): straighten, take out glare and light slope, find rows, group rows that came from one panel (also turned end for end), average them, then find each panel's cuts and woods. It picks the row direction itself. No block counts anymore; the block grid is only for drawing by hand. Straight cuts only. Glue lines between two strips of the same wood are not seen.
+- Checked on 105 simulated photos of 35 known boards (uneven strips, 1 to 3 panels, good, uneven and dim warm light): under 1% of the area wrong on average, 4 photos over 4%. On Davis's two real photos the rows, panels and cuts came out right, but glare can split one wood into two shades: naming both the same wood joins them. Wood names are a guess. Davis's photos are not in the repo.
+- Symmetric (Strips and Rows tabs) mirrors the left or top half onto the other and keeps the size. Mirror (Strips) doubles the width.
 - Prices are left out of links.
-- Not built: angled patterns from a photo, automatic block count in photos, cutting and re-gluing a finished end-grain board.
+- Not built: angled patterns from a photo, finding the corners by itself, cutting and re-gluing a finished end-grain board.

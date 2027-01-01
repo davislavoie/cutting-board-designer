@@ -1,11 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { parseLen, fmtNum } from '../js/units.js';
-import { newDesign, normalize, strip, row, encode, decode, fromCbdjs, removePanel, SETTINGS } from '../js/model.js';
+import { symmetric, symmetricRows, newDesign, normalize, strip, row, encode, decode, fromCbdjs, removePanel, SETTINGS } from '../js/model.js';
 import { layout, facePolys, area, slicesFrom, lengthFor, grooves } from '../js/geometry.js';
 import { cutList, packStock, steps } from '../js/cutlist.js';
 import { target, offset } from '../js/drag.js';
-import { pattern, gallery, fromStock, gridToDesign, readPhoto, homography, classics, STYLE_NAMES, vary } from '../js/create.js';
+import { readPhoto, photoToDesign, homography, segment } from '../js/photo.js';
+import { pattern, gallery, fromStock, gridToDesign, classics, STYLE_NAMES, vary } from '../js/create.js';
 
 const near = (a, b, e = 1e-6) => assert.ok(Math.abs(a - b) < e, `${a} vs ${b}`);
 const at = (d, x, y) => facePolys(d).find(p => { let c = false; for (let i = 0, j = p.pts.length - 1; i < p.pts.length; j = i++) { const [a, b] = p.pts[i], [m, n] = p.pts[j]; if (b > y !== n > y && x < (m - a) * (y - b) / (n - b) + a) c = !c; } return c; })?.wood;
@@ -120,11 +121,41 @@ test('a grid comes back as the same picture', () => {
   assert.equal(chk.panels.length, 1); assert.equal(chk.seq.length, 2); assert.equal(chk.mode, 'repeat');
 });
 
-test('photo: reads a skewed checkerboard', () => {
-  const W = 400, H = 300, data = new Uint8ClampedArray(W * H * 4), corners = [[60, 40], [340, 60], [370, 270], [30, 250]], f = homography(corners);
-  for (let v = 0; v < 1; v += 0.001) for (let u = 0; u < 1; u += 0.001) { const [x, y] = f(u, v).map(Math.round), o = (y * W + x) * 4, dark = (Math.floor(u * 8) + Math.floor(v * 6)) % 2; data.set(dark ? [85, 55, 40, 255] : [225, 200, 150, 255], o); }
-  const r = readPhoto({ data, width: W, height: H }, corners, 8, 6, 2, newDesign().woods);
-  r.cells.forEach((c, i) => assert.equal(r.palette[c].wood, (i % 8 + Math.floor(i / 8)) % 2 ? 'walnut' : 'maple'));
+// A photo of a board at an angle, with light falling off to one side. draw(u, v) gives the color at a place on the board.
+function photo(draw, light = 0) {
+  const W = 700, H = 800, data = new Uint8ClampedArray(W * H * 4).fill(190), corners = [[90, 70], [610, 100], [640, 740], [50, 700]], f = homography(corners);
+  for (let v = 0; v < 1; v += 1 / 1400) for (let u = 0; u < 1; u += 1 / 1200) { const [x, y] = f(u, v).map(Math.round), k = 1 - light * u; data.set([...draw(u, v).map(c => c * k), 255], (y * W + x) * 4); }
+  return [{ data, width: W, height: H }, corners];
+}
+const RGB = { maple: [230, 201, 154], walnut: [91, 58, 41], cherry: [166, 93, 56] };
+test('photo: finds strips of any width, several panels, and the woods', () => {
+  const A = [['walnut', 5.25], ['maple', 2.5], ['walnut', 0.5], ['maple', 2], ['walnut', 1.75]], B = [['maple', 10.5], ['walnut', 1.5]], C = [['walnut', 1.5], ['maple', 0.75], ['walnut', 0.5], ['maple', 0.25], ['walnut', 1.5], ['cherry', 4.5], ['walnut', 3]];
+  const rows = [A, C, A, B, A, B, A, B, A, C, A], at = (p, x) => { for (const [w, n] of p) { if (x < n) return w; x -= n; } return p.at(-1)[0]; };
+  for (const light of [0, 0.35]) {
+    const d = photoToDesign(newDesign(), readPhoto(...photo((u, v) => RGB[at(rows[Math.floor(v * 11)], u * 12)], light), newDesign().woods, 0, 0), 12, 13.75);
+    assert.equal(d.panels.length, 3); assert.deepEqual(layout(d).rows.map(r => r.p), [0, 1, 0, 2, 0, 2, 0, 2, 0, 1, 0]);
+    [A, C, B].forEach((p, i) => { assert.deepEqual(d.panels[i].strips.map(s => s.wood), p.map(x => x[0])); d.panels[i].strips.forEach((s, k) => assert.ok(Math.abs(s.w - p[k][1]) < 0.13, `${s.w} for ${p[k][1]}`)); near(d.panels[i].thick, 1.25, 0.07); });
+  }
+});
+test('photo: one panel with every other slice turned, standing upright', () => {
+  const P = [['walnut', 1], ['cherry', 2], ['maple', 1.5], ['walnut', 3], ['maple', 2.5]], at = x => { for (const [w, n] of P) { if (x < n) return w; x -= n; } return 'maple'; };
+  const r = readPhoto(...photo((u, v) => RGB[at(Math.floor(u * 8) % 2 ? 10 - v * 10 : v * 10)]), newDesign().woods), d = photoToDesign(newDesign(), r, 10, 10);
+  assert.equal(r.way, 1); assert.equal(d.panels.length, 1); assert.equal(d.seq.length, 2); assert.equal(d.count, 8); assert.notEqual(d.seq[0].t, d.seq[1].t);
+});
+test('photo: two shades given the same wood become one strip and one panel', () => {
+  const read = { rows: [{ p: 0, t: false }, { p: 1, t: false }], palette: [{ wood: 'maple' }, { wood: 'maple' }, { wood: 'walnut' }], panels: [{ thick: 0.5, strips: [{ c: 0, w: 0.3 }, { c: 1, w: 0.3 }, { c: 2, w: 0.4 }] }, { thick: 0.5, strips: [{ c: 2, w: 0.41 }, { c: 0, w: 0.59 }] }] };
+  const d = photoToDesign(newDesign(), read, 10, 3); assert.equal(d.panels.length, 1); assert.equal(d.panels[0].strips.length, 2); assert.deepEqual(d.seq.map(r => r.t), [false, true]);
+});
+test('segment: cuts where the signal steps', () => assert.deepEqual(segment(Float32Array.from({ length: 60 }, (_, i) => (i < 20 ? 0 : i < 27 ? 50 : 10)), 60, 1, 100, 3), [0, 20, 27, 60]));
+
+test('symmetric: mirrors strips and rows, and keeps the size', () => {
+  const a = [strip('maple', 1, 30), strip('walnut', 2, -20), strip('cherry', 3), strip('maple', 0.5, 10), strip('walnut', 1.5)], s = symmetric(a);
+  near(s.reduce((t, x) => t + x.w, 0), 8); assert.deepEqual(s.map(x => [x.wood, x.w]), [...s].reverse().map(x => [x.wood, x.w]));
+  assert.deepEqual(s.map(x => x.angle), [30, -20, 20, -30, 0]); assert.deepEqual(symmetric(s), s);
+  const d = newDesign({ panels: [{ thick: 1, strips: s }, { thick: 2, strips: [strip('maple', 8)] }], seq: [row(0), row(1, true), row(0, true), row(1), row(1)], mode: 'custom' });
+  d.seq = symmetricRows(d.panels, layout(d).rows); assert.deepEqual(d.seq.map(r => r.p), [0, 1, 0, 1, 0]); covers(d);
+  const L = layout(d), polys = facePolys(d, L), inside = (pts, x, y) => pts.reduce((c, [a, b], i) => { const [e, f] = pts[(i + 1) % pts.length]; return (b > y) !== (f > y) && x < (e - a) * (y - b) / (f - b) + a ? !c : c; }, false), at = (x, y) => polys.find(q => inside(q.pts, x, y))?.wood;
+  for (let y = 0.13; y < 1; y += 0.21) for (let x = 0.07; x < 8; x += 0.31) { assert.equal(at(x, y), at(x, L.h - y)); assert.equal(at(x, y), at(8 - x, y)); }
 });
 
 test('links: round trip, private prices, hostile input', async () => {

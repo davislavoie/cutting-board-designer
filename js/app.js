@@ -1,5 +1,6 @@
 import * as M from './model.js';
 import * as C from './create.js';
+import * as P from './photo.js';
 import * as store from './store.js';
 import { layout, panelWidth, lengthFor } from './geometry.js';
 import { cutList, packStock, rowName, steps } from './cutlist.js';
@@ -147,7 +148,7 @@ function write(path, v) {
   a.in(S[a.root])[a.last] = v;
   if (a.root === 'gen') { S.gen.width = Math.min(48, Math.max(3, S.gen.width)); S.gen.length = Math.min(72, Math.max(3, S.gen.length)); store.set('gen', S.gen); roll(false); }
   if (a.root === 'stock') { S.stock = cleanStock(S.stock); saveStock(); if (S.sub === 'stock') roll(false); }
-  if (a.root === 'imp') resizeGrid();
+  if (a.root === 'imp') { if (a.last === 'width' || a.last === 'length') S.imp.sized = true; resizeGrid(); }
   later();
 }
 
@@ -174,7 +175,7 @@ const view = {
         </div>` : ''}</li>`;
     }).join('')}</ol>
     <button class="wide" data-act="addStrip">${ic('plus')}Add strip</button>
-    <div class="chips tools">${[['mirror', 'Mirror'], ['double', 'Repeat'], ['reverse', 'Reverse'], ['shuffle', 'Shuffle'], ['even', 'Same widths'], ['swap', 'Swap woods']].map(([k, t]) => `<button class="chip-btn" data-act="panelTool" data-arg="${k}">${t}</button>`).join('')}</div>
+    <div class="chips tools">${[['symmetric', 'Symmetric'], ['mirror', 'Mirror'], ['double', 'Repeat'], ['reverse', 'Reverse'], ['shuffle', 'Shuffle'], ['even', 'Same widths'], ['swap', 'Swap woods']].map(([k, t]) => `<button class="chip-btn" data-act="panelTool" data-arg="${k}">${t}</button>`).join('')}</div>
     <div class="card">${field('Panel thickness', len(`d.panels.${i}.thick`, p.thick, 'panel thickness'), 'Sets how tall its rows are')}
       ${S.d.size === 'length' ? field('Wood length', len(`d.panels.${i}.length`, p.length, 'wood length')) : ''}
       ${many ? field('Scale to a width', len('fit', panelWidth(p), 'panel width', false)) : field('Panel width', len('fit', panelWidth(p), 'panel width', false), 'Scales every strip')}</div>
@@ -183,7 +184,7 @@ const view = {
 
   rows() {
     const d = S.d, n = d.panels.length, custom = d.mode === 'custom';
-    const presets = [['same', 'Plain'], ['turn', 'Turn every other'], ['flip', 'Flip every other'], ['both', 'Turn, flip, both'], ...(n > 1 ? [['alt', 'Alternate panels'], ['altturn', 'Alternate, then turned'], ['block', 'Two of each']] : []), ['brick', 'Shift every other'], ['random', 'Random order']];
+    const presets = [['same', 'Plain'], ['turn', 'Turn every other'], ['flip', 'Flip every other'], ['both', 'Turn, flip, both'], ...(n > 1 ? [['alt', 'Alternate panels'], ['altturn', 'Alternate, then turned'], ['block', 'Two of each']] : []), ['brick', 'Shift every other'], ['symmetric', 'Symmetric'], ['random', 'Random order']];
     return `
     <div class="card">${field('Size the board by', seg('size', [['count', 'Rows'], ['length', 'Wood length']], d.size))}
       ${d.size === 'count' ? (custom ? '' : field('Rows', num('d.count', d.count, 'rows'))) : d.panels.map((p, i) => field(`${n > 1 ? `Panel ${M.letter(i)} w` : 'W'}ood length`, len(`d.panels.${i}.length`, p.length, 'wood length'))).join('')}</div>
@@ -257,11 +258,11 @@ const stockList = () => `${S.stock.map((s, i) => `<div class="card stock"><div c
 // ---- import ----
 function newImport() {
   const ids = S.gen.woods.filter(id => S.d.woods.some(w => w.id === id)), palette = (ids.length > 1 ? ids : S.d.woods.slice(0, 3).map(w => w.id)).map(w => ({ wood: w, color: wood(w).color }));
-  S.imp = { cols: 10, rows: 14, width: 12.5, length: 17.5, k: 2, brush: 0, palette, cells: Array(140).fill(0), oc: 10, or: 14, photo: null, corners: null };
+  S.imp = { cols: 10, rows: 14, width: 12.5, length: 17.5, k: 2, brush: 0, palette, cells: Array(140).fill(0), oc: 10, or: 14, photo: null, corners: null, found: null, way: null, sized: false };
 }
 function resizeGrid() {
-  const m = S.imp, lim = (v, hi) => Math.max(1, Math.min(hi, Math.round(v) || 1));
-  m.cols = lim(m.cols, 40); m.rows = lim(m.rows, 40); m.k = Math.max(2, Math.min(8, Math.round(m.k) || 2)); m.width = Math.max(1, Math.min(48, m.width)); m.length = Math.max(1, Math.min(72, m.length));
+  const m = S.imp, lim = (v, hi) => Math.max(1, Math.min(hi, Math.round(v) || 1)), woods = m.found?.palette.length;
+  m.cols = lim(m.cols, 40); m.rows = lim(m.rows, 40); m.k = Math.max(2, Math.min(8, Math.round(m.k) || 2)); if (m.found && m.k !== woods) findCuts(m.k); m.width = Math.max(1, Math.min(48, m.width)); m.length = Math.max(1, Math.min(72, m.length));
   if (m.cols === m.oc && m.rows === m.or) return;
   m.cells = Array.from({ length: m.cols * m.rows }, (_, i) => { const x = i % m.cols, y = Math.floor(i / m.cols); return x < m.oc && y < m.or ? m.cells[y * m.oc + x] : 0; });
   m.oc = m.cols; m.or = m.rows;
@@ -269,31 +270,57 @@ function resizeGrid() {
 function importView() {
   if (!S.imp) newImport();
   const m = S.imp, ch = 100 * (m.length / m.width);
-  const lines = m.photo && cornersSvg();
-  return `<div class="card">${field('Paste a link', `<input class="text" data-link data-k="link" placeholder="This app or CBDJS" aria-label="Link to a board">`)}
-      <div class="acts"><button data-act="pickFile">${ic('folder')}Open a file</button><button data-act="pickPhoto">${ic('image')}Use a photo</button></div></div>
-    <h2>${m.photo ? 'Line up the photo' : 'Draw a board'}</h2>
-    <p class="note">${m.photo ? 'Drag the corners to the corners of the board and set how many blocks it has each way. Then read the colors. Rows are the glued slices: if they stand upright in the photo, tap Rows run the other way. If blocks are offset by half, count half blocks.' : 'Set the number of blocks and paint them. Works for boards made of straight blocks, not angled ones.'}</p>
-    <div class="card">${field('Blocks across', num('imp.cols', m.cols, 'blocks across'))}${field('Rows', num('imp.rows', m.rows, 'rows'))}${m.photo ? field('Different woods', num('imp.k', m.k, 'woods')) : ''}</div>
-    ${m.photo ? `<div class="photo" style="aspect-ratio:${m.photo.w}/${m.photo.h}"><img src="${m.photo.url}" alt="Your photo">${lines}</div><button class="wide" data-act="turnPhoto">${ic('turn')}Rows run the other way</button><button class="wide main" data-act="readPhoto">Read the colors</button><h2>Fix any wrong blocks</h2>` : ''}
-    <div class="chips">${m.palette.map((p, i) => `<button class="chip-btn" data-act="brush" data-arg="${i}" aria-pressed="${i === m.brush}">${swatch(wood(p.wood))}${esc(wood(p.wood).name)}</button>`).join('')}<button class="chip-btn" data-act="brushWood">Change wood</button><button class="chip-btn" data-act="addBrush">${ic('plus')}Wood</button></div>
+  const sizes = `<div class="card">${field('Board width', len('imp.width', m.width, 'board width'))}${field('Board length', len('imp.length', m.length, 'board length'))}</div>`;
+  const woods = `<div class="chips">${m.palette.map((p, i) => `<button class="chip-btn" data-act="brush" data-arg="${i}" aria-pressed="${i === m.brush}"><i class="swatch" style="background:${m.found ? p.color : wood(p.wood).color}"></i>${esc(wood(p.wood).name)}</button>`).join('')}<button class="chip-btn" data-act="brushWood">Change wood</button><button class="chip-btn" data-act="addBrush">${ic('plus')}Wood</button></div>`;
+  const top = `<div class="card">${field('Paste a link', `<input class="text" data-link data-k="link" placeholder="This app or CBDJS" aria-label="Link to a board">`)}
+      <div class="acts"><button data-act="pickFile">${ic('folder')}Open a file</button><button data-act="pickPhoto">${ic('image')}${m.photo ? 'Another photo' : 'Use a photo'}</button></div></div>`;
+  if (m.photo) return `${top}<h2>Line up the photo</h2><p class="note">Drag the corners to the corners of the board. Works for boards with straight cuts, in strips and rows of any size.</p>
+    <div class="photo" style="aspect-ratio:${m.photo.w}/${m.photo.h}"><img src="${m.photo.url}" alt="Your photo">${cornersSvg()}</div>
+    ${m.found ? foundView(woods, sizes) : '<button class="wide main" data-act="readPhoto">Find the cuts</button>'}<button class="wide quiet" data-act="noPhoto">Draw it by hand instead</button>`;
+  return `${top}<h2>Draw a board</h2><p class="note">Set the number of blocks and paint them. Works for boards made of straight blocks, not angled ones.</p>
+    <div class="card">${field('Blocks across', num('imp.cols', m.cols, 'blocks across'))}${field('Rows', num('imp.rows', m.rows, 'rows'))}</div>${woods}
     <svg id="paint" viewBox="0 0 100 ${ch}" style="aspect-ratio:100/${ch}">${m.cells.map((c, i) => `<rect x="${(i % m.cols) * 100 / m.cols}" y="${Math.floor(i / m.cols) * ch / m.rows}" width="${100 / m.cols}" height="${ch / m.rows}" fill="${wood(m.palette[c]?.wood).color}" data-c="${i}"/>`).join('')}</svg>
-    <div class="card">${field('Board width', len('imp.width', m.width, 'board width'))}${field('Board length', len('imp.length', m.length, 'board length'))}</div>
-    <button class="wide main" data-act="useGrid">Make the cut list</button>`;
+    ${sizes}<button class="wide main" data-act="useGrid">Make the cut list</button>`;
+}
+/** What was found in the photo, to check and correct. A strip is the same in every slice of its panel, so changing one changes them all. */
+function foundView(woods, sizes) {
+  const m = S.imp, q = m.found, h = 100 * m.length / m.width, real = P.settlePanels(q).panels.length, all = q.rows.reduce((t, r) => t + q.panels[r.p].thick, 0);
+  let y = 0, out = '';
+  for (const r of q.rows) {
+    const p = q.panels[r.p], t = p.thick / all * h; let x = 0;
+    p.strips.forEach((s, k) => { const w = s.w * 100; out += `<rect x="${r.t ? 100 - x - w : x}" y="${y}" width="${w}" height="${t}" fill="${wood(q.palette[s.c].wood).color}" data-c="${r.p}:${k}"/>`; x += w; });
+    y += t;
+  }
+  return `<h2>${q.rows.length} rows from ${real} panel${real > 1 ? 's' : ''}</h2><p class="note">Pick a wood, then tap a strip to change it. If a wood has the wrong name, pick it and tap Change wood. Two shades of one wood? Give both the same name.</p>${woods}
+    <svg id="paint" viewBox="0 0 100 ${h}" style="aspect-ratio:100/${h}">${out}</svg>
+    <div class="card">${field('Different woods', num('imp.k', m.k, 'woods'), 'Finds the cuts again')}</div>${sizes}
+    <button class="wide" data-act="turnPhoto">${ic('turn')}Rows run the other way</button><button class="wide main" data-act="useGrid">Make the cut list</button>`;
+}
+function findCuts(k = 0) {
+  const m = S.imp, turned = m.found?.way, r = P.readPhoto({ data: m.photo.data, width: m.photo.w, height: m.photo.h }, m.corners, S.d.woods, k, m.way);
+  // A photo has no scale: the width is asked for, and the length follows from the shape until it is typed in.
+  if (!m.sized) { const u = U() === 'mm' ? 1 / 25.4 : 1 / 8; m.length = Math.max(1, Math.min(72, Math.round(m.width * r.ratio / u) * u)); m.width = Math.min(48, m.width); } else if (turned !== undefined && turned !== r.way) [m.width, m.length] = [Math.min(48, m.length), m.width];
+  m.found = r; m.palette = r.palette; m.k = r.palette.length; m.brush = 0;
 }
 function gridPath() {
-  const m = S.imp, map = C.homography(m.corners), line = (a, b) => { const p = map(...a), q = map(...b); return `M${p[0]} ${p[1]}L${q[0]} ${q[1]}`; };
-  let path = '';
-  for (let i = 0; i <= m.cols; i++) path += line([i / m.cols, 0], [i / m.cols, 1]);
-  for (let i = 0; i <= m.rows; i++) path += line([0, i / m.rows], [1, i / m.rows]);
+  const m = S.imp, q = m.found, [a, b, c, d] = m.corners, map = P.homography(q?.way ? [b, c, d, a] : m.corners), line = (a, b) => { const p = map(...a), q = map(...b); return `M${p[0]} ${p[1]}L${q[0]} ${q[1]}`; };
+  let path = line([0, 0], [1, 0]) + line([1, 0], [1, 1]) + line([1, 1], [0, 1]) + line([0, 1], [0, 0]), y = 0;
+  if (!q) return path;
+  const all = q.rows.reduce((t, r) => t + q.panels[r.p].thick, 0);
+  for (const r of q.rows) {
+    const p = q.panels[r.p], e = y + p.thick / all; let x = 0;
+    for (const s of p.strips.slice(0, -1)) { x += s.w; const u = r.t ? 1 - x : x; path += line([u, y], [u, e]); }
+    y = e; path += line([0, Math.min(1, y)], [1, Math.min(1, y)]);
+  }
   return path;
 }
 function cornersSvg() {
   const m = S.imp, w = m.photo.w, h = m.photo.h;
-  return `<svg id="corners" viewBox="0 0 ${w} ${h}"><path d="${gridPath()}" stroke="#ffc24d" stroke-width="${w / 400}" fill="none"/>${m.corners.map((c, i) => `<circle cx="${c[0]}" cy="${c[1]}" r="${w / 18}" data-corner="${i}"/>`).join('')}</svg>`;
+  return `<svg id="corners" viewBox="0 0 ${w} ${h}"><path d="${gridPath()}" stroke="#ffc24d" stroke-width="${w / 300}" fill="none"/>${m.corners.map((c, i) => `<circle cx="${c[0]}" cy="${c[1]}" r="${w / 18}" data-corner="${i}"/>`).join('')}</svg>`;
 }
 /** Moves a corner. The circle under the finger stays the same element: on a phone, replacing it ends the drag. */
 function moveCorner(i, x, y) {
+  S.imp.found = null; S.imp.way = null;      // the cuts found before belong to the old corners
   const { photo: { w, h }, corners } = S.imp, lim = (v, hi) => Math.max(0, Math.min(hi, v)), c = corners[i] = [lim(x, w), lim(y, h)];
   const el = $(`[data-corner="${i}"]`), d = gridPath(); el.setAttribute('cx', c[0]); el.setAttribute('cy', c[1]); $('#corners path').setAttribute('d', d);
   // A magnifier above the finger, which covers the very spot being aimed at.
@@ -313,7 +340,7 @@ async function loadPhoto(file) {
   const k = Math.min(1, 1400 / Math.max(img.naturalWidth, img.naturalHeight)), w = Math.round(img.naturalWidth * k), h = Math.round(img.naturalHeight * k), cv = document.createElement('canvas');
   cv.width = w; cv.height = h; const x = cv.getContext('2d', { willReadFrequently: true }); x.drawImage(img, 0, 0, w, h);
   if (S.imp.photo) URL.revokeObjectURL(S.imp.photo.url);
-  S.imp.photo = { url, w, h, data: x.getImageData(0, 0, w, h).data };
+  Object.assign(S.imp, { found: null, way: null }); S.imp.photo = { url, w, h, data: x.getImageData(0, 0, w, h).data };
   S.imp.corners = [[0.12, 0.12], [0.88, 0.12], [0.88, 0.88], [0.12, 0.88]].map(([a, b]) => [a * w, b * h]);
   render(); $('.photo')?.scrollIntoView({ block: 'center' }); toast('Now drag the corners onto the board');
 }
@@ -391,8 +418,6 @@ async function savePng() {
 // ---- actions ----
 const strips = d => d.panels[S.panel].strips;
 const move = (a, from, to) => a.splice(to, 0, ...a.splice(from, 1));
-/** Angles belong between two strips, so mirroring a panel moves each one to the strip before and changes its sign. */
-const mirrored = a => [...a].reverse().map((s, i, r) => ({ ...s, angle: i < r.length - 1 ? -r[i + 1].angle : 0, sap: { l: 'r', r: 'l' }[s.sap] || s.sap }));
 const act = {
   tab(k) { S.tab = k; if (k === 'ideas') roll(false); render(); $('#panel').scrollTop = 0; },
   undo() { step(S.undo, S.redo); }, redo() { step(S.redo, S.undo); },
@@ -416,9 +441,10 @@ const act = {
   panelTool(k) {
     commit(d => {
       const p = d.panels[S.panel], a = p.strips;
-      if (k === 'mirror') p.strips = [...a, ...M.clone(mirrored(a))];
+      if (k === 'mirror') p.strips = [...a, ...M.clone(M.mirrored(a))];
+      if (k === 'symmetric') p.strips = M.symmetric(a);
       if (k === 'double') p.strips = [...a, ...M.clone(a)];
-      if (k === 'reverse') p.strips = mirrored(a);
+      if (k === 'reverse') p.strips = M.mirrored(a);
       if (k === 'shuffle') { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } if (a.some(s => s.angle)) a.forEach(s => { s.angle = 0; }); }
       if (k === 'even') { const w = panelWidth(p) / a.length; a.forEach(s => { s.w = w; }); }
       if (k === 'swap') { const ids = [...new Set(a.map(s => s.wood))]; a.forEach(s => { s.wood = ids[(ids.indexOf(s.wood) + 1) % ids.length]; }); }
@@ -428,6 +454,7 @@ const act = {
   size(k) { commit(d => { if (k === 'length') { const c = cutList(d); d.panels.forEach((p, i) => { p.length = Math.max(1, c.panels[i].slices ? lengthFor(c.panels[i].slices, d.settings) : p.length); }); if (d.mode === 'custom') { d.mode = 'repeat'; d.seq = C.shortest(d.seq) || d.seq; } } else d.count = layout(d).rows.length || 1; d.size = k; }); },
   mode(k) { if (k === S.d.mode) return; commit(d => { if (k === 'custom') { d.seq = layout(d).rows.map(({ p, t, f, s }) => M.row(p, t, f, s)); d.size = 'count'; } else { d.count = d.seq.length; d.seq = C.shortest(d.seq) || d.seq; } d.mode = k; }); S.sel = -1; },
   preset(k) {
+    if (k === 'symmetric') { commit(d => { d.seq = M.symmetricRows(d.panels, layout(d).rows); d.mode = 'custom'; d.size = 'count'; }); S.sel = -1; return; }
     const n = S.d.panels.length, r = M.row, each = fn => Array.from({ length: n }, (_, i) => fn(i));
     commit(d => {
       const count = layout(d).rows.length || d.count;
@@ -473,13 +500,14 @@ const act = {
   brush(i) { S.imp.brush = +i; render(); },
   brushWood() { const p = S.imp.palette[S.imp.brush]; pickWood(id => { p.wood = id; render(); }, p.wood); },
   addBrush() { if (S.imp.palette.length < 12) pickWood(id => { S.imp.palette.push({ wood: id, color: wood(id).color }); S.imp.brush = S.imp.palette.length - 1; render(); }); },
-  turnPhoto() { const c = S.imp.corners; c.push(c.shift()); render(); },
-  readPhoto() { const m = S.imp, r = C.readPhoto({ data: m.photo.data, width: m.photo.w, height: m.photo.h }, m.corners, m.cols, m.rows, m.k, S.d.woods); m.cells = r.cells; m.palette = r.palette; m.brush = 0; render(); $('#paint').scrollIntoView({ block: 'center' }); },
+  turnPhoto() { const m = S.imp; m.way = m.found.way ? 0 : 1; findCuts(m.k); render(); },
+  readPhoto() { findCuts(); render(); $('#paint').scrollIntoView({ block: 'center' }); },
+  noPhoto() { URL.revokeObjectURL(S.imp.photo.url); const { width, length } = S.imp; newImport(); Object.assign(S.imp, { width, length }); render(); },
   useGrid() {
-    const m = S.imp, d = C.gridToDesign(S.d, { ...m, cells: m.cells.map(c => wood(m.palette[c]?.wood).id) });
+    const m = S.imp, d = m.found ? P.photoToDesign(S.d, { ...m.found, palette: m.palette.map(p => ({ wood: wood(p.wood).id })) }, m.width, m.length) : C.gridToDesign(S.d, { ...m, cells: m.cells.map(c => wood(m.palette[c]?.wood).id) });
     if (!d) return toast('Over 40 different rows. Use fewer rows, or fix stray blocks.');
     useIdea(d); S.idea = false; saved(); act.tab('cut');
-    toast(d.panels.length > 6 ? `This needs ${d.panels.length} different panels. Fix stray blocks to bring that down.` : 'Here is how to build it.');
+    toast(d.panels.length > 6 ? `This needs ${d.panels.length} different panels. Fix stray ${m.found ? 'strips' : 'blocks'} to bring that down.` : 'Here is how to build it.');
   },
   pickFile() { choose('.json,application/json', async file => { try { open(withLibrary(M.normalize(JSON.parse(await file.text())))); toast('Opened'); } catch { toast("That file isn't a board."); } }); },
   pickPhoto() { choose('image/*', loadPhoto); },
@@ -601,14 +629,16 @@ document.addEventListener('touchstart', e => { if (e.target.closest('[data-corne
 function paint(e) {
   const r = document.elementFromPoint(e.clientX, e.clientY);
   if (!r?.dataset?.c) return;
-  const m = S.imp; m.cells[r.dataset.c] = m.brush; r.setAttribute('fill', wood(m.palette[m.brush].wood).color);
+  const m = S.imp;
+  if (m.found) { const [p, k] = r.dataset.c.split(':'), c = wood(m.palette[m.brush].wood).color; m.found.panels[p].strips[k].c = m.brush; for (const e of document.querySelectorAll(`#paint [data-c="${r.dataset.c}"]`)) e.setAttribute('fill', c); return; }
+  m.cells[r.dataset.c] = m.brush; r.setAttribute('fill', wood(m.palette[m.brush].wood).color);
 }
 document.addEventListener('pointermove', e => {
   if (!drag) return;
   if (drag.kind === 'paint') return paint(e);
   if (drag.kind === 'corner' && e.pointerId === drag.id) { const b = $('#corners')?.getBoundingClientRect(); if (b) moveCorner(drag.i, (e.clientX - b.left) * drag.k + drag.dx, (e.clientY - b.top) * drag.k + drag.dy); }
 });
-const drop = () => { drag = null; $('#loupe')?.remove(); };
+const drop = () => { const moved = drag?.kind === 'corner' || (drag && S.imp?.found); drag = null; $('#loupe')?.remove(); if (moved) later(); };
 document.addEventListener('pointerup', drop); document.addEventListener('pointercancel', drop);
 /** Drag a strip or a row. The board follows along while the finger is still down. */
 function sortList(e, li) {
