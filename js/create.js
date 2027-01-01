@@ -43,7 +43,7 @@ const STYLES = {
     return { panels: [ws.map((x, i) => strip(i % 2 ? b : a, x)), ws.map((x, i) => strip(i % 2 ? a : c ?? b, x))], seq: [row(0), row(1), row(0, true), row(1, true)] };
   },
   fade({ W, pick, q, light, r }) {
-    const w = light(pick(5)), n = Math.max(6, Math.round(W / 1.25)), ws = Array.from({ length: n }, (_, i) => 0.5 + i / n), k = W / ws.reduce((a, b) => a + b, 0);
+    const w = light(pick(3 + Math.floor(r() * 3))), n = Math.max(6, Math.round(W / (0.9 + r() * 0.8))), grow = r() * 1.4, ws = Array.from({ length: n }, (_, i) => 0.5 + grow * i / n), k = W / ws.reduce((a, b) => a + b, 0);
     return { panels: [ws.map((x, i) => strip(w[Math.min(w.length - 1, Math.floor(i / n * w.length))], Math.max(0.375, q(x * k))))], seq: r() < 0.6 ? [row(0), row(0, true)] : [row(0)] };
   },
   mirror({ W, pick, widths, r }) {
@@ -108,10 +108,12 @@ export function randomDesign(base, opts, seed) {
 }
 
 const buildable = d => !cutList(d).warnings.some(w => w.bad);
+/** What makes two designs the same board, whatever they are called. */
+export const pattern = d => JSON.stringify([d.panels, d.seq, d.mode, d.count]);
 
 export function gallery(base, opts, seed, n = 12) {
-  const out = [];
-  for (let i = 0; out.length < n && i < n * 6; i++) { const d = randomDesign(base, opts, seed + i * 7919); if (buildable(d)) out.push(d); }
+  const out = [], seen = new Set();
+  for (let i = 0; out.length < n && i < n * 12; i++) { const d = randomDesign(base, opts, seed + i * 7919), k = pattern(d); if (!seen.has(k) && buildable(d)) { seen.add(k); out.push(d); } }
   return out;
 }
 
@@ -143,7 +145,7 @@ export function fromStock(base, stock, opts, seed, n = 12) {
       if (!couldFit(d, real)) continue;
       const c = cutList(d);
       if (c.warnings.some(w => w.bad)) break;
-      if (!packStock(c.strips, stock, d.settings.kerf).missing.length) { out.push(d); break; }
+      if (!packStock(c.strips, stock, d.settings.kerf).missing.length) { if (!out.some(o => pattern(o) === pattern(d))) out.push(d); break; }
     }
   }
   return out;

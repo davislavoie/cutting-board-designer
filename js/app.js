@@ -104,7 +104,7 @@ function useIdea(d) {
 }
 
 // The heart on an idea is on when My boards has a board with exactly that pattern.
-const pattern = d => JSON.stringify([d.panels, d.seq, d.mode, d.count]);
+const { pattern } = C;
 const keptBoards = () => new Map(store.all().filter(r => !r.idea).map(r => [pattern(r.d), r.id]));
 function keepIdea(d) {
   const id = keptBoards().get(pattern(d));
@@ -434,7 +434,7 @@ const act = {
   count(arg) { const [path, by] = arg.split('|'); write(path, Math.max(/angle/.test(path) ? -75 : /waste/.test(path) ? 0 : 1, read(path) + +by)); },
   sub(k) { S.sub = k; roll(false); render(); },
   roll() { roll(); render(); $('#panel').scrollTop = 0; },
-  vary() { S.ideas = Array.from({ length: 12 }, (_, i) => C.vary(S.d, S.gen.woods, S.seed + i * 13 + Date.now() % 1e6)).filter(d => !cutList(d).warnings.some(w => w.bad)); render(); $('#panel').scrollTop = 0; },
+  vary() { S.ideas = Array.from({ length: 12 }, (_, i) => C.vary(S.d, S.gen.woods, S.seed + i * 13 + Date.now() % 1e6)).filter((d, i, a) => !cutList(d).warnings.some(w => w.bad) && pattern(d) !== pattern(S.d) && a.findIndex(o => pattern(o) === pattern(d)) === i); render(); $('#panel').scrollTop = 0; },
   keep(i) { keepIdea(S.ideas[i]); },
   idea(i) { useIdea(S.ideas[i]); },
   style(k) { S.gen.style = k; store.set('gen', S.gen); roll(false); render(); },

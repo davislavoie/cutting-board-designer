@@ -5,7 +5,7 @@ import { newDesign, normalize, strip, row, encode, decode, fromCbdjs, removePane
 import { layout, facePolys, area, slicesFrom, lengthFor } from '../js/geometry.js';
 import { cutList, packStock, steps } from '../js/cutlist.js';
 import { target, offset } from '../js/drag.js';
-import { gallery, fromStock, gridToDesign, readPhoto, homography, classics, STYLE_NAMES, vary } from '../js/create.js';
+import { pattern, gallery, fromStock, gridToDesign, readPhoto, homography, classics, STYLE_NAMES, vary } from '../js/create.js';
 
 const near = (a, b, e = 1e-6) => assert.ok(Math.abs(a - b) < e, `${a} vs ${b}`);
 const at = (d, x, y) => facePolys(d).find(p => { let c = false; for (let i = 0, j = p.pts.length - 1; i < p.pts.length; j = i++) { const [a, b] = p.pts[i], [m, n] = p.pts[j]; if (b > y !== n > y && x < (m - a) * (y - b) / (n - b) + a) c = !c; } return c; })?.wood;
@@ -89,7 +89,7 @@ test('packing: nothing overlaps, leaves the board or gets lost', () => {
 test('every random style is buildable and near the size asked for', () => {
   for (const style of Object.keys(STYLE_NAMES)) for (const units of ['in', 'mm']) {
     const g = gallery(newDesign({ units }), { style, woods: ['maple', 'walnut', 'cherry', 'padauk'], width: 12, length: 18 }, 42);
-    assert.equal(g.length, 12, style);
+    assert.ok(g.length === 12 || (style === 'checker' && g.length >= 6), `${style} ${g.length}`); assert.equal(new Set(g.map(pattern)).size, g.length, style + ' twins');
     for (const d of g) { const L = layout(d); covers(d); assert.ok(L.w > 10 && L.w < 14.5, `${style} width ${L.w}`); assert.ok(L.h > 15.5 && L.h < 20, `${style} length ${L.h}`); assert.deepEqual(normalize(d), d); }
   }
   assert.deepEqual(gallery(newDesign(), {}, 5), gallery(newDesign(), {}, 5));
