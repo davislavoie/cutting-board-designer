@@ -205,7 +205,12 @@ const view = {
     <div class="card">${field('Name', `<input class="text" data-txt="d.name" data-k="name" value="${esc(S.d.name)}" maxlength="60" aria-label="Board name">`)}
       ${field('Units', seg('units', [['in', 'Inches'], ['mm', 'mm']], U()))}
       ${field('Finished size', `<b>${f(c.width)} x ${f(c.length)}${U() === 'mm' ? ' mm' : '"'}</b>`, 'Width comes from the strips, length from the rows')}</div>
-    <h2>Finish</h2><div class="card">${row('thick', 'Board thickness')}${row('corner', 'Corner radius')}${row('groove', 'Juice groove', 'Width, 0 for none')}${s.groove ? row('grooveInset', 'Groove from the edge') : ''}</div>
+    <h2>Finish</h2><div class="card">${row('thick', 'Board thickness')}${row('corner', 'Corner radius')}</div>
+    <h2>Grooves</h2><div class="card">${field('Juice groove', seg('juice', [['off', 'Off'], ['on', 'On']], s.groove ? 'on' : 'off'))}
+      ${s.groove ? row('groove', 'Groove width') + row('grooveInset', 'Groove from the edge') : ''}
+      ${field('Handle grooves', seg('handles', [['off', 'Off'], ['on', 'On']], s.handle ? 'on' : 'off'), 'Finger grips cut into two edges')}
+      ${s.handle ? field('Handles in', seg('handleSide', [['0', 'Short edges'], ['1', 'Long edges']], String(s.handleSide))) + row('handle', 'Handle length') + row('handleHeight', 'Handle height') + row('handleDepth', 'Handle depth', 'Dashed on the board: cut in from the side') : ''}
+      ${c.routed.problems.map(t => `<p class="note">${t}</p>`).join('')}</div>
     <h2>Shop allowances</h2><div class="card">${row('kerf', 'Saw kerf')}${row('flatten', 'Flattening', 'Extra on each slice')}${row('endTrim', 'Squaring the ends', 'Extra panel length')}${row('planing', 'Planing', 'Extra lumber thickness')}
       ${field('Extra lumber, %', num('d.settings.waste', s.waste, 'extra lumber', 5), 'For defects and mistakes')}</div>
     <button class="wide quiet" data-act="woods">Wood colors and prices</button>`;
@@ -424,6 +429,9 @@ const act = {
   moveRow(by) { const to = S.sel + +by; if (to < 0 || to >= S.d.seq.length) return; const from = S.sel; commit(d => move(d.seq, from, to)); S.sel = to; render(); slideSwap($('#panel .list'), from, to); },
   copyRow() { if (S.d.seq.length >= M.MAX.rows) return; commit(d => d.seq.splice(S.sel + 1, 0, { ...d.seq[S.sel] })); S.sel++; },
   delRow() { commit(d => d.seq.splice(S.sel, 1)); S.sel = -1; },
+  juice(k) { commit(d => { d.settings.groove = k === 'on' ? d.settings.groove || 0.5 : 0; }); },
+  handles(k) { commit(d => { const s = d.settings; s.handle = k === 'on' ? s.handle || 4 : 0; if (k === 'on') s.handleHeight = Math.min(s.handleHeight, Math.max(0.25, s.thick - 0.5)); }); },
+  handleSide(k) { commit(d => { d.settings.handleSide = +k; }); },
   units(k) { commit(d => { d.units = k; }); },
   nudge(arg) {
     const [path, by] = arg.split('|'), s = stepOf(U()), v = read(path), signed = path.endsWith('.s');

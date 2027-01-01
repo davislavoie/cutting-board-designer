@@ -34,7 +34,7 @@ for(const [n,o] of [['phone',phone],['desk',desk]]){
   await p.click('[data-act=preset][data-arg=altturn]'); await p.click('[data-act=mode][data-arg=custom]'); await p.click('.rows li:nth-child(2) [data-act=flip]');
   await p.waitForTimeout(80); {const bb=await p.locator('#view svg').boundingBox(); await p.mouse.click(bb.x+bb.width/2,bb.y+bb.height*.3);} await p.waitForTimeout(80); ok(await p.locator('.rows li.on').count()===1,n+' tap row');
   await p.click('[data-act=size][data-arg=length]'); await p.click('[data-act=size][data-arg=count]');
-  await tab(p,'board'); await p.fill('[data-len="d.settings.groove"]','1/2'); await p.keyboard.press('Enter'); await p.fill('[data-k=name]','Mom’s "<b>board</b>" & co'); await p.keyboard.press('Enter'); await p.waitForTimeout(150);
+  await tab(p,'board'); await p.click('[data-act=juice][data-arg=on]'); await p.click('[data-act=handles][data-arg=on]'); ok(await p.locator('#view rect[stroke-dasharray]').count()===2,n+' handle grooves drawn'); await p.click('[data-act=handleSide][data-arg="1"]'); await p.fill('[data-len="d.settings.groove"]','1/2'); await p.keyboard.press('Enter'); await p.fill('[data-k=name]','Mom’s "<b>board</b>" & co'); await p.keyboard.press('Enter'); await p.waitForTimeout(150);
   ok(await p.locator('.title b').innerText()==='Mom’s "<b>board</b>" & co',n+' name');
   await p.click('[data-act=units][data-arg=mm]'); await p.click('[data-act=units][data-arg=in]');
   // link: fresh browser gets the same board

@@ -32,10 +32,15 @@ export const SETTINGS = {
   corner: 0.375,     // corner radius
   groove: 0,         // juice groove width, 0 = none
   grooveInset: 0.75,
+  handle: 0,         // handle groove length, 0 = none
+  handleHeight: 0.75,
+  handleDepth: 0.5,
+  handleSide: 0,     // 0 = in the two short edges, 1 = in the two long ones
 };
 const LIMITS = {
   thick: [0.25, 6], kerf: [0, 0.5], flatten: [0, 1], endTrim: [0, 6], planing: [0, 1],
   waste: [0, 200], corner: [0, 4], groove: [0, 1], grooveInset: [0.25, 4],
+  handle: [0, 24], handleHeight: [0.125, 4], handleDepth: [0.0625, 2], handleSide: [0, 1],
 };
 export const MAX = { panels: 40, strips: 80, rows: 120, woods: 60 };
 
@@ -85,6 +90,7 @@ export function normalize(d) {
   if (!seq.length) seq.push(row());
   const settings = {};
   for (const k in SETTINGS) settings[k] = num(d.settings?.[k], SETTINGS[k], ...LIMITS[k]);
+  settings.handleSide = Math.round(settings.handleSide);
   const mode = d.mode === 'custom' ? 'custom' : 'repeat';
   return { v: 1, name: str(d.name, 'Untitled board'), units: d.units === 'mm' ? 'mm' : 'in', woods, settings, panels, seq, mode,
     size: mode === 'repeat' && d.size === 'length' ? 'length' : 'count', count: Math.round(num(d.count, 14, 1, MAX.rows)) };

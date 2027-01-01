@@ -31,5 +31,6 @@ Updated 1 Jan 2027. All tests pass. Rules: `CLAUDE.md`. Design and background: `
 - Redraws replace HTML, so `later()` waits while a finger or mouse button is down (else the tap is lost), and a click first saves the text box being typed in.
 - New files must be added to the list in `sw.js` (a test checks).
 - Boards live in the browser's storage on each device. Clearing website data deletes them, Safari may delete them after about 7 days without a visit, and the Home Screen app has its own storage, separate from Safari. Never tell Davis to clear website data.
+- Grooves (Board tab): juice groove and handle grooves are on/off switches; a size of 0 means off. `grooves()` in `geometry.js` decides what fits. One that doesn't fit is never drawn or put in the steps, and gives a warning. Handles are dashed in the flat view (they are under the surface) and shown on the side in 3D.
 - Prices are left out of links.
 - Not built: angled patterns from a photo, automatic block count in photos, cutting and re-gluing a finished end-grain board.

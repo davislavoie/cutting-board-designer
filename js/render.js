@@ -1,5 +1,5 @@
 // SVG drawings, as strings. Every drawing is self-contained so it can also be saved as an image.
-import { layout, panelPolys, facePolys, clipX, apply, edges } from './geometry.js';
+import { layout, panelPolys, facePolys, clipX, apply, edges, grooves } from './geometry.js';
 import { letter } from './model.js';
 import { fmtNum } from './units.js';
 
@@ -41,8 +41,25 @@ function panelDefs(d, id, { grain, lines }) {
   }).join('');
 }
 
+/** Routed grooves as seen from above. Handle grooves are under the surface, so they are dashed, and left out in 3D where the cut itself shows. */
+function grooveSvg(s, g, w, h, rc, three) {
+  let out = '';
+  if (g.juice) {
+    const at = (dy, color, op, sw) => `<rect x="${n(g.juice)}" y="${n(g.juice + dy)}" width="${n(w - 2 * g.juice)}" height="${n(h - 2 * g.juice)}" rx="${n(Math.max(0.3, rc - g.juice))}" fill="none" stroke="${color}" stroke-opacity="${op}" stroke-width="${n(sw)}"/>`;
+    out += at(0, '#1c0f05', 0.34, s.groove) + at(s.groove * 0.3, '#fff', 0.16, s.groove * 0.25);
+  }
+  if (g.handle && !three) {
+    const { top, len, depth, at } = g.handle, line = Math.max(w, h) / 260;
+    for (const e of [0, (top ? h : w) - depth]) {
+      const r = `<rect x="${n(top ? at : e)}" y="${n(top ? e : at)}" width="${n(top ? len : depth)}" height="${n(top ? depth : len)}" fill="none"`;
+      out += `${r} stroke="#fff" stroke-opacity=".75" stroke-width="${n(line)}"/>${r} stroke="#1c0f05" stroke-width="${n(line)}" stroke-dasharray="${n(line * 4)} ${n(line * 3)}"/>`;
+    }
+  }
+  return out;
+}
+
 /** Puts a face in the picture: flat, turned on its side, or as a solid board. sides(wall) draws the visible edges in 3D. */
-function scene(w, h, thick, face, o, sides) {
+function scene(w, h, thick, face, o, sides, handle) {
   if (!o.three) {
     const p = o.pad ?? 0.15;
     return o.rotate ? { box: [-p, -p, h + 2 * p, w + 2 * p], body: `<g transform="matrix(0 -1 1 0 0 ${n(w)})">${face}</g>` } : { box: [-p, -p, w + 2 * p, h + 2 * p], body: face };
@@ -55,6 +72,11 @@ function scene(w, h, thick, face, o, sides) {
     const q = pts[0].length > 2 ? pts : [pts[0], pts[1], [...pts[1], thick], [...pts[0], thick]], f = shade(color, k);
     walls += `<polygon points="${pt(q.map(v => P(...v)))}" fill="${f}" stroke="${f}" stroke-width=".02"/>`;
   });
+  if (handle) {
+    // On the one visible wall it is in: u runs along the edge, v down the thickness.
+    const { top, len, height, at } = handle, O = top ? P(0, h) : P(o.rotate ? 0 : w, 0), y = (thick - height) / 2, r = Math.min(len, height) / 2;
+    walls += `<g transform="matrix(${[...(top ? X : Y), 0, 0.85, ...O].map(n).join(' ')})"><rect x="${n(at)}" y="${n(y)}" width="${n(len)}" height="${n(height)}" rx="${n(r)}" fill="#1c0f05" fill-opacity=".62"/><rect x="${n(at + r * 0.5)}" y="${n(y + height * 0.62)}" width="${n(len - r)}" height="${n(height * 0.3)}" rx="${n(Math.min(len - r, height * 0.3) / 2)}" fill="#fff" fill-opacity=".16"/></g>`;
+  }
   const c = [P(0, 0), P(w, 0), P(w, h), P(0, h)], x = c.map(p => p[0]), y = c.map(p => p[1]), pad = Math.max(w, h) * 0.04;
   const low = o.rotate ? [P(0, 0), P(0, h), P(w, h)] : [P(0, h), P(w, h), P(w, 0)];
   return {
@@ -84,10 +106,11 @@ export function edgeSvg(d, i, len, o = {}) {
     face += `${rect} fill="${fill}" stroke="${o.lines ? '#1a120b' : fill}" stroke-width="${o.lines ? 0.04 : 0.012}"/>`;
     if (o.grain) { clips += `<clipPath id="${id}c${k}">${rect}/></clipPath>`; face += `<path clip-path="url(#${id}c${k})" d="${streaks(i, q.strip, x0, x1, len)}" fill="none" stroke="#2a1608" stroke-opacity=".17" stroke-width=".035"/>`; }
   });
-  const { box, body } = scene(w, len, T, `<g clip-path="url(#${id}f)">${face}</g>`, o, wall => {
+  const g = grooves(d.settings, w, len, T);
+  const { box, body } = scene(w, len, T, `<g clip-path="url(#${id}f)">${face}${grooveSvg(d.settings, g, w, len, rc, o.three)}</g>`, o, wall => {
     for (const q of polys) wall(q.pts.map(([x, z]) => [x, len, z]), tone(q), -0.22);
     wall(o.rotate ? [[0, 0], [0, len]] : [[w, 0], [w, len]], tone(o.rotate ? polys[0] : polys.at(-1)), -0.38);
-  });
+  }, g.handle);
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${box.map(n).join(' ')}" role="img" aria-label="${esc(d.name)}, edge grain"><defs>${clips}</defs>${body}</svg>`;
 }
 
@@ -98,10 +121,9 @@ export function boardSvg(d, o = {}) {
   const defs = panelDefs(d, id, o);
   const uses = L.rows.map((r, i) => `<use href="#${id}p${r.p}" transform="matrix(${r.m.map(n).join(' ')})" data-row="${i}"/>`).join('');
   const rc = o.three ? 0 : Math.min(s.corner, w / 2, h / 2);
-  const g = s.groove && s.grooveInset * 2 + s.groove < Math.min(w, h) ? s.grooveInset + s.groove / 2 : 0;
-  const groove = g ? `<rect x="${n(g)}" y="${n(g)}" width="${n(w - 2 * g)}" height="${n(h - 2 * g)}" rx="${n(Math.max(0.3, rc - g))}" fill="none" stroke="#1c0f05" stroke-opacity=".34" stroke-width="${n(s.groove)}"/><rect x="${n(g)}" y="${n(g + s.groove * 0.3)}" width="${n(w - 2 * g)}" height="${n(h - 2 * g)}" rx="${n(Math.max(0.3, rc - g))}" fill="none" stroke="#fff" stroke-opacity=".16" stroke-width="${n(s.groove * 0.25)}"/>` : '';
+  const g = grooves(s, w, h, s.thick);
   const sel = (o.sel || []).map(i => L.rows[i]).filter(Boolean).map(r => `<rect x="0" y="${n(r.y)}" width="${n(w)}" height="${n(r.h)}" fill="none" stroke="#f7b538" stroke-width="${n(Math.max(w, h) / 110)}"/>`).join('');
-  const face = `<g clip-path="url(#${id}f)">${uses}${groove}</g>${sel}`;
+  const face = `<g clip-path="url(#${id}f)">${uses}${grooveSvg(s, g, w, h, rc, o.three)}</g>${sel}`;
   const clip = `<clipPath id="${id}f"><rect width="${n(w)}" height="${n(h)}" rx="${n(rc)}"/></clipPath>`;
   const wood = Object.fromEntries(d.woods.map(z => [z.id, z]));
   const { box, body } = scene(w, h, s.thick, face, o, wall => {
@@ -115,7 +137,7 @@ export function boardSvg(d, o = {}) {
         if (on(a, sideX, 0) && on(b, sideX, 0)) wall([a, b], color, -0.38);
       });
     }
-  });
+  }, g.handle);
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${box.map(n).join(' ')}" role="img" aria-label="${esc(d.name)}"><defs>${defs}${clip}</defs>${body}</svg>`;
 }
 

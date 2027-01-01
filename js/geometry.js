@@ -83,3 +83,24 @@ export function facePolys(d, L = layout(d)) {
   return L.rows.flatMap((r, i) => polys[r.p].map(p => ({ row: i, strip: p.strip, sap: p.sap, wood: d.panels[r.p].strips[p.strip].wood,
     pts: clipX(p.pts.map(q => apply(r.m, q)), 0, L.w) })).filter(p => p.pts.length > 2 && area(p.pts) > 1e-9));
 }
+
+/** The routed grooves that fit on a board of this size. juice: how far in its center line runs. handle: dx, dy is its place on the face.
+ *  A groove that is asked for but doesn't fit is null here, with a warning: it is never drawn or put in the steps. */
+export function grooves(set, w, h, thick) {
+  const out = { juice: 0, handle: null, problems: [] }, eps = 1e-6;
+  if (set.groove) {
+    if (2 * (set.grooveInset + set.groove) < Math.min(w, h)) out.juice = set.grooveInset + set.groove / 2;
+    else out.problems.push("The juice groove doesn't fit on this board, so it is left out.");
+  }
+  if (set.handle) {
+    const top = (h >= w) === !set.handleSide, edge = top ? w : h, across = top ? h : w;    // top: in the top and bottom edges as drawn
+    if (set.handle > edge - 2 * set.corner + eps) out.problems.push('The handle grooves are too long for that edge, so they are left out.');
+    else if (set.handleHeight > thick - 0.5 + eps) out.problems.push('The handle grooves are too tall: less than 1/4" (6 mm) of wood would be left above and below. They are left out.');
+    else if (set.handleDepth > across / 4) out.problems.push('The handle grooves are too deep for this board, so they are left out.');
+    else out.handle = { top, len: set.handle, height: set.handleHeight, depth: set.handleDepth, at: (edge - set.handle) / 2 };
+  }
+  // A round-nose bit cuts half as deep as it is wide.
+  if (out.juice && out.handle && set.handleDepth > set.grooveInset - 0.125 && (thick - set.handleHeight) / 2 - set.groove / 2 < 0.125 - eps)
+    out.problems.push('The juice groove and the handle grooves nearly meet. Make the handles shallower, or move the juice groove in.');
+  return out;
+}

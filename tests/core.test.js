@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { parseLen, fmtNum } from '../js/units.js';
 import { newDesign, normalize, strip, row, encode, decode, fromCbdjs, removePanel, SETTINGS } from '../js/model.js';
-import { layout, facePolys, area, slicesFrom, lengthFor } from '../js/geometry.js';
+import { layout, facePolys, area, slicesFrom, lengthFor, grooves } from '../js/geometry.js';
 import { cutList, packStock, steps } from '../js/cutlist.js';
 import { target, offset } from '../js/drag.js';
 import { pattern, gallery, fromStock, gridToDesign, readPhoto, homography, classics, STYLE_NAMES, vary } from '../js/create.js';
@@ -146,6 +146,21 @@ test('links: hundreds of boards come back exactly', async () => {
     assert.match(t, /^[\w-]+[a-z]$/); assert.equal(await encode(b), t);
   }
   assert.ok(longest < 1900, `longest link ${longest}`);
+});
+test('juice and handle grooves: placed right, left out when they do not fit', async () => {
+  const set = o => ({ ...SETTINGS, groove: 0.5, handle: 4, ...o }), g = (o, w = 12, h = 18, t = 1.5) => grooves(set(o), w, h, t);
+  let r = g({}); assert.equal(r.juice, 1); assert.deepEqual(r.handle, { top: true, len: 4, height: 0.75, depth: 0.5, at: 4 }); assert.deepEqual(r.problems, []);
+  r = g({ handleSide: 1 }); assert.equal(r.handle.top, false); assert.equal(r.handle.at, 7);
+  assert.equal(g({}, 18, 12).handle.top, false);                       // the short edges follow the board's shape
+  for (const o of [{ handle: 11.5 }, { handleHeight: 1.1 }, { handleDepth: 2, handleSide: 1, w: 6 }]) { r = g(o, o.w); assert.equal(r.handle, null); assert.equal(r.problems.length, 1); }
+  r = g({}, 2.4, 18); assert.equal(r.juice, 0);
+  assert.equal(g({ handleDepth: 1, handleHeight: 1 }).problems.length, 1);   // the two cuts would meet
+  const d = newDesign({ settings: set({}) }), text = d => steps(d, cutList(d)).at(-1)[1];
+  assert.match(text(d), /juice groove/); assert.match(text(d), /handle groove 4" long.*both short edges/);
+  d.settings.handle = 20; assert.doesNotMatch(text(d), /handle/); assert.ok(cutList(d).warnings.length);
+  const old = newDesign(); for (const k in old.settings) if (k.startsWith('handle')) delete old.settings[k];
+  assert.equal(normalize(old).settings.handle, 0);                     // boards saved before handles existed
+  d.settings.handleSide = 1; assert.deepEqual((await decode(await encode(d))).settings, d.settings);
 });
 test('links: damaged ones are refused, never opened as another board', async () => {
   const t = await encode(newDesign());

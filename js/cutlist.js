@@ -1,5 +1,5 @@
 // From a design to what you actually cut, buy and glue.
-import { edges, layout, lengthFor, facePolys, area, slicesFrom } from './geometry.js';
+import { edges, layout, lengthFor, facePolys, area, slicesFrom, grooves } from './geometry.js';
 import { letter } from './model.js';
 import { fmtLen } from './units.js';
 
@@ -37,6 +37,9 @@ export function cutList(d) {
   else if (L.trimmed > 0.01) warnings.push({ text: `Rows don't line up at the sides, so ${f(L.trimmed)} of width is trimmed off.` });
   if (set.thick < 1) warnings.push({ text: `End grain under ${f(1)} thick can crack.` });
 
+  const routed = grooves(set, L.w, L.h, set.thick);
+  if (L.w > 0.01 && L.h) for (const text of routed.problems) warnings.push({ text });
+
   const groups = [];
   for (const s of strips) {
     const g = groups.find(x => key(x) === key(s));
@@ -59,7 +62,7 @@ export function cutList(d) {
   for (const w of woods) { w.buy = w.net * (1 + set.waste / 100); w.cost = w.buy * wood[w.id].price; }
   woods.sort((a, b) => b.buy - a.buy);
 
-  return { width: L.w, length: L.h, thick: set.thick, layout: L, panels, used, strips, groups, woods, warnings, weight,
+  return { width: L.w, length: L.h, thick: set.thick, layout: L, panels, used, strips, groups, woods, warnings, weight, routed,
     slice: set.thick + set.flatten, buy: woods.reduce((a, w) => a + w.buy, 0), cost: woods.reduce((a, w) => a + w.cost, 0) };
 }
 
@@ -75,7 +78,7 @@ export function steps(d, c) {
   out.push(['Lay out the rows', 'Stand the slices on end and follow the row chart. Turned: rotate it half a turn, end for end, same face up. Flipped: roll it over so the other face is up, ends staying where they are.']);
   out.push(['Glue the board', `Glue the rows, a few at a time if there are many. Finished size about ${f(c.width)} x ${f(c.length)}.`]);
   if (c.layout.trimmed > 0.01) out.push(['Trim the sides', `Cut the uneven sides straight. Finished width is ${f(c.width)}.`]);
-  out.push(['Flatten and finish', `Flatten to ${f(set.thick)} with a router sled or drum sander, not a planer. ${set.corner ? `Round the corners to ${f(set.corner)}. ` : ''}${set.groove ? `Rout a ${f(set.groove)} juice groove ${f(set.grooveInset)} in from the edge. ` : ''}Sand, wet the surface to raise the grain, sand again, then oil.`]);
+  out.push(['Flatten and finish', `Flatten to ${f(set.thick)} with a router sled or drum sander, not a planer. ${set.corner ? `Round the corners to ${f(set.corner)}. ` : ''}${c.routed.juice ? `Rout a ${f(set.groove)} juice groove ${f(set.grooveInset)} in from the edge. ` : ''}${c.routed.handle ? `Rout a handle groove ${f(set.handle)} long, ${f(set.handleHeight)} tall and ${f(set.handleDepth)} deep, centered in both ${set.handleSide ? 'long' : 'short'} edges. ` : ''}Sand, wet the surface to raise the grain, sand again, then oil.`]);
   return out;
 }
 
