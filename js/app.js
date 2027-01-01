@@ -27,6 +27,7 @@ const ICON = {
   strips: 'M5 4v16M10 4v16M14 4v16M19 4v16', rows: 'M4 5h16M4 10h16M4 14h16M4 19h16', board: 'M7 4h10a3 3 0 0 1 3 3v10a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3V7a3 3 0 0 1 3-3zM4 12h16M12 4v16',
   ideas: 'M12 3l2 6 6 2-6 2-2 6-2-6-6-2 6-2zM19 16v5M16.500 18.500h5', cut: 'M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01',
   undo: 'M9 7L4 12l5 5M4 12h10a6 6 0 0 1 6 6', redo: 'M15 7l5 5-5 5M20 12H10a6 6 0 0 0-6 6', menu: 'M5 12h.01M12 12h.01M19 12h.01', share: 'M12 15V4M8 7.500l4-4 4 4M5 12v7h14v-7',
+  juice: 'M6 3h12a3 3 0 0 1 3 3v12a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3V6a3 3 0 0 1 3-3zM8.500 7h7a1.500 1.500 0 0 1 1.500 1.500v7a1.500 1.500 0 0 1-1.500 1.500h-7A1.500 1.500 0 0 1 7 15.500v-7A1.500 1.500 0 0 1 8.500 7z',
   plus: 'M12 5v14M5 12h14', minus: 'M5 12h14', x: 'M6 6l12 12M18 6L6 18', up: 'M6 15l6-6 6 6', down: 'M6 9l6 6 6-6', copy: 'M9 9h11v11H9zM5 15H4V4h11v1', trash: 'M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13',
   heart: 'M12 20C7 16.500 3.500 13.200 3.500 9.200A4.500 4.500 0 0 1 12 7a4.500 4.500 0 0 1 8.500 2.200C20.500 13.200 17 16.500 12 20z',
   grip: 'M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01', cube: 'M12 3l8 4.500v9L12 21l-8-4.500v-9zM4 7.500l8 4.500 8-4.500M12 12v9', grain: 'M4 20a16 16 0 0 1 16-16M4 14A10 10 0 0 1 14 4M4 9a5 5 0 0 0 5-5M10 20A10 10 0 0 1 20 10M16 20a4 4 0 0 1 4-4',
@@ -206,8 +207,7 @@ const view = {
       ${field('Units', seg('units', [['in', 'Inches'], ['mm', 'mm']], U()))}
       ${field('Finished size', `<b>${f(c.width)} x ${f(c.length)}${U() === 'mm' ? ' mm' : '"'}</b>`, 'Width comes from the strips, length from the rows')}</div>
     <h2>Finish</h2><div class="card">${row('thick', 'Board thickness')}${row('corner', 'Corner radius')}</div>
-    <h2>Grooves</h2><div class="card">${field('Juice groove', seg('juice', [['off', 'Off'], ['on', 'On']], s.groove ? 'on' : 'off'))}
-      ${s.groove ? row('groove', 'Groove width') + row('grooveInset', 'Groove from the edge') : ''}
+    <h2>Grooves</h2><div class="card">${s.groove ? row('groove', 'Juice groove width') + row('grooveInset', 'Juice groove from the edge') : ''}
       ${field('Handle grooves', seg('handles', [['off', 'Off'], ['on', 'On']], s.handle ? 'on' : 'off'), 'Finger grips cut into two edges')}
       ${s.handle ? field('Handles in', seg('handleSide', [['0', 'Short edges'], ['1', 'Long edges']], String(s.handleSide))) + row('handle', 'Handle length') + row('handleHeight', 'Handle height') + row('handleDepth', 'Handle depth', 'Dashed on the board: cut in from the side') : ''}
       ${c.routed.problems.map(t => `<p class="note">${t}</p>`).join('')}</div>
@@ -281,12 +281,31 @@ function importView() {
     <div class="card">${field('Board width', len('imp.width', m.width, 'board width'))}${field('Board length', len('imp.length', m.length, 'board length'))}</div>
     <button class="wide main" data-act="useGrid">Make the cut list</button>`;
 }
-function cornersSvg() {
-  const m = S.imp, w = m.photo.w, h = m.photo.h, map = C.homography(m.corners), line = (a, b) => { const p = map(...a), q = map(...b); return `M${p[0]} ${p[1]}L${q[0]} ${q[1]}`; };
+function gridPath() {
+  const m = S.imp, map = C.homography(m.corners), line = (a, b) => { const p = map(...a), q = map(...b); return `M${p[0]} ${p[1]}L${q[0]} ${q[1]}`; };
   let path = '';
   for (let i = 0; i <= m.cols; i++) path += line([i / m.cols, 0], [i / m.cols, 1]);
   for (let i = 0; i <= m.rows; i++) path += line([0, i / m.rows], [1, i / m.rows]);
-  return `<svg id="corners" viewBox="0 0 ${w} ${h}"><path d="${path}" stroke="#ffc24d" stroke-width="${w / 400}" fill="none"/>${m.corners.map((c, i) => `<circle cx="${c[0]}" cy="${c[1]}" r="${w / 28}" data-corner="${i}"/>`).join('')}</svg>`;
+  return path;
+}
+function cornersSvg() {
+  const m = S.imp, w = m.photo.w, h = m.photo.h;
+  return `<svg id="corners" viewBox="0 0 ${w} ${h}"><path d="${gridPath()}" stroke="#ffc24d" stroke-width="${w / 400}" fill="none"/>${m.corners.map((c, i) => `<circle cx="${c[0]}" cy="${c[1]}" r="${w / 18}" data-corner="${i}"/>`).join('')}</svg>`;
+}
+/** Moves a corner. The circle under the finger stays the same element: on a phone, replacing it ends the drag. */
+function moveCorner(i, x, y) {
+  const { photo: { w, h }, corners } = S.imp, lim = (v, hi) => Math.max(0, Math.min(hi, v)), c = corners[i] = [lim(x, w), lim(y, h)];
+  const el = $(`[data-corner="${i}"]`), d = gridPath(); el.setAttribute('cx', c[0]); el.setAttribute('cy', c[1]); $('#corners path').setAttribute('d', d);
+  // A magnifier above the finger, which covers the very spot being aimed at.
+  let z = $('#loupe');
+  if (!z) {
+    z = document.createElement('div'); z.id = 'loupe';
+    z.innerHTML = `<svg><rect width="${w}" height="${h}" fill="#888"/><image href="${S.imp.photo.url}" width="${w}" height="${h}"/><path fill="none" stroke="#ffc24d"/></svg>`;
+    document.body.append(z);
+  }
+  const b = $('#corners').getBoundingClientRect(), k = w / b.width, size = 132, half = size / 2 / 2.5 * k, px = b.left + c[0] / k, py = b.top + c[1] / k, svg = z.firstChild, p = svg.lastChild;
+  svg.setAttribute('viewBox', `${c[0] - half} ${c[1] - half} ${2 * half} ${2 * half}`); p.setAttribute('d', d); p.setAttribute('stroke-width', k * 0.6);
+  z.style.left = Math.max(8, Math.min(innerWidth - size - 8, px - size / 2)) + 'px'; z.style.top = (py - size - 44 < 8 ? py + 44 : py - size - 44) + 'px';
 }
 async function loadPhoto(file) {
   const url = URL.createObjectURL(file), img = new Image();
@@ -429,7 +448,7 @@ const act = {
   moveRow(by) { const to = S.sel + +by; if (to < 0 || to >= S.d.seq.length) return; const from = S.sel; commit(d => move(d.seq, from, to)); S.sel = to; render(); slideSwap($('#panel .list'), from, to); },
   copyRow() { if (S.d.seq.length >= M.MAX.rows) return; commit(d => d.seq.splice(S.sel + 1, 0, { ...d.seq[S.sel] })); S.sel++; },
   delRow() { commit(d => d.seq.splice(S.sel, 1)); S.sel = -1; },
-  juice(k) { commit(d => { d.settings.groove = k === 'on' ? d.settings.groove || 0.5 : 0; }); },
+  juice() { const was = S.d.settings.groove; if (was) S.juice = was; commit(d => { d.settings.groove = was ? 0 : S.juice || 0.5; }); },
   handles(k) { commit(d => { const s = d.settings; s.handle = k === 'on' ? s.handle || 4 : 0; if (k === 'on') s.handleHeight = Math.min(s.handleHeight, Math.max(0.25, s.thick - 0.5)); }); },
   handleSide(k) { commit(d => { d.settings.handleSide = +k; }); },
   units(k) { commit(d => { d.units = k; }); },
@@ -525,7 +544,7 @@ function render() {
   if (!$('#nav').firstChild) $('#nav').innerHTML = TABS.map(([t, n]) => `<button data-act="tab" data-arg="${t}"><svg viewBox="0 0 24 24" aria-hidden="true">${NAV[t]}</svg><span>${n}</span></button>`).join('');
   // Kept on the page rather than redrawn, so the highlight can slide.
   [...$('#nav').children].forEach((b, i) => { if (b.dataset.arg === S.tab) { b.setAttribute('aria-current', 'page'); $('#nav').style.setProperty('--i', i); } else b.removeAttribute('aria-current'); });
-  $('#tools').innerHTML = [['three', 'cube', '3D view'], ['grain', 'grain', 'Wood grain'], ['lines', 'grid', 'Glue lines'], ['rotate', 'turn', 'Rotate the view']].map(([a, i, n]) => `<button class="icon-btn" data-act="view" data-arg="${a}" aria-pressed="${v[a]}" aria-label="${n}" title="${n}">${ic(i)}</button>`).join('');
+  $('#tools').innerHTML = [['three', 'cube', '3D view'], ['grain', 'grain', 'Wood grain'], ['lines', 'grid', 'Glue lines'], ['rotate', 'turn', 'Rotate the view']].map(([a, i, n]) => `<button class="icon-btn" data-act="view" data-arg="${a}" aria-pressed="${v[a]}" aria-label="${n}" title="${n}">${ic(i)}</button>`).join('') + `<button class="icon-btn" data-act="juice" aria-pressed="${!!S.d.settings.groove}" aria-label="Juice groove" title="Juice groove">${ic('juice')}</button>`;
   $('#grain').innerHTML = seg('grain', [['end', 'End grain'], ['edge', 'Edge grain']], S.edge ? 'edge' : 'end');
   drawBoard(c);
   const top = $('#panel').scrollTop;
@@ -571,8 +590,14 @@ document.addEventListener('pointerdown', e => {
   const g = e.target.closest('[data-drag]');
   if (g) { e.preventDefault(); return sortList(e, g.closest('li')); }
   if (e.target.closest('#paint')) { e.preventDefault(); drag = { kind: 'paint' }; return paint(e); }
-  if (e.target.dataset?.corner) { e.preventDefault(); drag = { kind: 'corner', i: +e.target.dataset.corner }; }
+  if (e.target.dataset?.corner) {
+    // Keep the distance between the finger and the corner, so it doesn't jump when touched.
+    const i = +e.target.dataset.corner, b = $('#corners').getBoundingClientRect(), k = S.imp.photo.w / b.width, [x, y] = S.imp.corners[i];
+    e.preventDefault(); drag = { kind: 'corner', i, k, id: e.pointerId, dx: x - (e.clientX - b.left) * k, dy: y - (e.clientY - b.top) * k }; moveCorner(i, x, y);
+  }
 });
+// Without this an iPhone starts selecting text when a finger rests on a corner or a block.
+document.addEventListener('touchstart', e => { if (e.target.closest('[data-corner], #paint')) e.preventDefault(); }, { passive: false });
 function paint(e) {
   const r = document.elementFromPoint(e.clientX, e.clientY);
   if (!r?.dataset?.c) return;
@@ -581,13 +606,9 @@ function paint(e) {
 document.addEventListener('pointermove', e => {
   if (!drag) return;
   if (drag.kind === 'paint') return paint(e);
-  if (drag.kind === 'corner') {
-    const b = $('#corners').getBoundingClientRect(), m = S.imp, lim = v => Math.max(0, Math.min(1, v));
-    m.corners[drag.i] = [lim((e.clientX - b.left) / b.width) * m.photo.w, lim((e.clientY - b.top) / b.height) * m.photo.h];
-    $('#corners').outerHTML = cornersSvg(); return;
-  }
+  if (drag.kind === 'corner' && e.pointerId === drag.id) { const b = $('#corners')?.getBoundingClientRect(); if (b) moveCorner(drag.i, (e.clientX - b.left) * drag.k + drag.dx, (e.clientY - b.top) * drag.k + drag.dy); }
 });
-const drop = () => { drag = null; };
+const drop = () => { drag = null; $('#loupe')?.remove(); };
 document.addEventListener('pointerup', drop); document.addEventListener('pointercancel', drop);
 /** Drag a strip or a row. The board follows along while the finger is still down. */
 function sortList(e, li) {
