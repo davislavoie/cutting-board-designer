@@ -48,6 +48,9 @@ for(const [n,o] of [['phone',phone],['desk',desk]]){
   await p.click('[data-act=share]');await p.waitForTimeout(300); ok(await p.locator('text=Link checked').count()===1,n+' share'); await p.click('#sheet [data-act=close]');
   // undo to the start and back
   for(let i=0;i<70;i++)await p.click('#top [data-act=undo]'); ok(/12 1\/2 x 17/.test(await stats(p)),n+' undo '+await stats(p)); for(let i=0;i<70;i++)await p.click('#top [data-act=redo]'); ok(await face(p)===f1,n+' redo');
+  // edge grain
+  for(const v of ['three','rotate','three','rotate']){await p.click(`[data-act=view][data-arg=${v}]`);await p.click('[data-act=grain][data-arg=edge]');ok(await p.locator('#view svg polygon, #view svg rect').count()>8,n+' edge '+v);await p.click('[data-act=grain][data-arg=end]')}
+  ok(await face(p)===f1,n+' end grain back'); await p.click('[data-act=grain][data-arg=edge]'); ok(/Panel/.test(await stats(p)),n+' edge stats '+await stats(p)); await p.click('[data-act=nextEdge]'); await p.click('[data-act=view][data-arg=three]'); await p.waitForTimeout(150); await p.screenshot({path:`/w/${n}-edge3.png`}); await p.click('[data-act=view][data-arg=three]'); await p.waitForTimeout(100); await p.screenshot({path:`/w/${n}-edge.png`}); await p.click('[data-act=grain][data-arg=end]');
   // ideas
   await tab(p,'ideas'); await p.click('[data-act=sub][data-arg=random]'); ok(await p.locator('.gallery svg').count()===12,n+' ideas');
   await p.click('.gallery button:nth-child(3)'); await p.click('[data-act=boards]'); ok(await p.locator('.boards > div').count()===2,n+' own board kept'); if(n==='phone')await p.screenshot({path:'/w/boards.png'}); await p.click('#sheet [data-act=close]');

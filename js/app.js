@@ -3,7 +3,7 @@ import * as C from './create.js';
 import * as store from './store.js';
 import { layout, panelWidth, lengthFor } from './geometry.js';
 import { cutList, packStock, rowName, steps } from './cutlist.js';
-import { boardSvg, panelSvg, rowSvg, stockSvg, esc } from './render.js';
+import { boardSvg, edgeSvg, panelSvg, rowSvg, stockSvg, esc } from './render.js';
 import { parseLen, fmtNum, fmtLen, stepOf } from './units.js';
 import { dragList, dragging, slideSwap } from './drag.js';
 import { printHtml, bevel } from './print.js';
@@ -15,7 +15,7 @@ const S = {
   sub: 'random', ideas: [], seed: Math.floor(Math.random() * 1e9),
   gen: { style: 'any', width: 12, length: 18, woods: ['maple', 'walnut', 'cherry'], lock: {}, ...store.get('gen', {}) },
   stock: cleanStock(store.get('stock', [])),
-  imp: null, link: '',
+  imp: null, link: '', edge: false,
 };
 function cleanStock(a) {
   const ok = (v, def, hi) => (Number.isFinite(+v) && +v > 0 ? Math.min(+v, hi) : def);
@@ -318,7 +318,7 @@ async function shareSheet() {
 const fileName = ext => (S.d.name.replace(/[^\w -]+/g, '').trim() || 'board') + ext;
 function download(blob, name) { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); }
 async function savePng() {
-  const svg = boardSvg(S.d, { ...prefs.view }), [, , w, h] = svg.match(/viewBox="([^"]+)"/)[1].split(' ').map(Number), k = 2000 / Math.max(w, h), img = new Image(), cv = document.createElement('canvas');
+  const svg = S.edge ? edgeSvg(S.d, S.panel, edgeLength(cutList(S.d)), prefs.view) : boardSvg(S.d, { ...prefs.view }), [, , w, h] = svg.match(/viewBox="([^"]+)"/)[1].split(' ').map(Number), k = 2000 / Math.max(w, h), img = new Image(), cv = document.createElement('canvas');
   img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg.replace('<svg ', `<svg width="${w * k}" height="${h * k}" `));
   await img.decode(); cv.width = w * k; cv.height = h * k; cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height);
   cv.toBlob(b => download(b, fileName('.png')), 'image/png');
@@ -334,6 +334,8 @@ const act = {
   undo() { step(S.undo, S.redo); }, redo() { step(S.redo, S.undo); },
   menu: menuSheet, boards: boardsSheet, share: shareSheet, woods: woodsSheet, close,
   view(k) { prefs.view[k] = !prefs.view[k]; store.set('prefs', prefs); render(); },
+  grain(k) { S.edge = k === 'edge'; render(); },
+  nextEdge() { S.panel = (S.panel + 1) % S.d.panels.length; S.open = -1; render(); },
   theme(k) { prefs.theme = k; store.set('prefs', prefs); theme(); menuSheet(); },
   panel(k) { S.panel = +k; S.open = -1; render(); },
   addPanel() { if (S.d.panels.length >= 26) return; commit(d => { const p = M.clone(d.panels[S.panel]); const ids = [...new Set(p.strips.map(s => s.wood))]; if (ids.length > 1) p.strips.forEach(s => { s.wood = ids[(ids.indexOf(s.wood) + 1) % ids.length]; }); d.panels.push(p); if (d.mode === 'repeat') d.seq.push(M.row(d.panels.length - 1)); }); S.panel = S.d.panels.length - 1; S.open = -1; toast(`Panel ${M.letter(S.panel)} added, with the woods swapped. Set its order in Rows.`); },
@@ -419,6 +421,7 @@ const act = {
   copyBoard() { const d = M.clone(S.d); d.name = (d.name + ' copy').slice(0, 60); open(d); close(); toast('You are now on the copy'); },
   async copyLink() { try { await navigator.clipboard.writeText($('#link').value); toast('Link copied'); } catch { $('#link').select(); toast(document.execCommand('copy') ? 'Link copied' : 'Copy the selected link'); } },
   sendLink() { navigator.share({ title: S.d.name, url: $('#link').value }).catch(() => {}); },
+  reload() { location.reload(); },
   file() { close(); download(new Blob([JSON.stringify(S.d, null, 1)], { type: 'application/json' }), fileName('.json')); },
   png() { close(); savePng().catch(() => toast('The picture could not be made in this browser.')); },
   print() { if ($('#sheet').open) close(); $('#print').innerHTML = printHtml(S.d); const t = document.title; document.title = S.d.name + ' cut list'; setTimeout(() => { window.print(); document.title = t; }, 60); },
@@ -435,11 +438,16 @@ function theme() {
   document.documentElement.dataset.theme = dark ? 'dark' : 'light';
   $('meta[name=theme-color]').content = dark ? '#1d1c1a' : '#f3f2ef';
 }
+/** A panel no row uses has no length of its own yet, so show it at its wood length. */
+const edgeLength = c => c.panels[S.panel].length || S.d.panels[S.panel].length;
 function drawBoard(c = cutList(S.d), d = S.d) {
   const sel = S.tab === 'rows' && S.sel >= 0 ? c.layout.rows.flatMap((r, i) => (r.seq === S.sel ? [i] : [])) : [];
-  $('#view').innerHTML = boardSvg(d, { ...prefs.view, sel, layout: c.layout });
+  $('#view').innerHTML = S.edge ? edgeSvg(d, S.panel, edgeLength(c), prefs.view) : boardSvg(d, { ...prefs.view, sel, layout: c.layout });
   const bad = c.warnings.filter(w => w.bad).length;
-  $('#stats').innerHTML = `<b>${f(c.width)} x ${f(c.length)}${U() === 'mm' ? ' mm' : '"'}</b><span>${c.layout.rows.length} rows</span><span>${c.weight.toFixed(1)} lb</span>${c.warnings.length ? `<button class="${bad ? 'bad' : 'warn'}" data-act="tab" data-arg="cut">${c.warnings.length} to check</button>` : ''}`;
+  if (S.edge) {
+    const p = c.panels[S.panel], many = c.panels.length > 1;
+    $('#stats').innerHTML = `${many ? `<button class="next" data-act="nextEdge" title="Show the next panel">Panel ${p.id}${ic('turn')}</button>` : ''}<b>${f(p.width)} x ${f(edgeLength(c))}${U() === 'mm' ? ' mm' : '"'}</b><span>${l(p.thick)} thick</span>`;
+  } else $('#stats').innerHTML = `<b>${f(c.width)} x ${f(c.length)}${U() === 'mm' ? ' mm' : '"'}</b><span>${c.layout.rows.length} rows</span><span>${c.weight.toFixed(1)} lb</span>${c.warnings.length ? `<button class="${bad ? 'bad' : 'warn'}" data-act="tab" data-arg="cut">${c.warnings.length} to check</button>` : ''}`;
 }
 let queued;
 const later = () => { queued ??= setTimeout(render); };     // after the browser has moved the focus to the next field
@@ -453,6 +461,7 @@ function render() {
   // Kept on the page rather than redrawn, so the highlight can slide.
   [...$('#nav').children].forEach((b, i) => { if (b.dataset.arg === S.tab) { b.setAttribute('aria-current', 'page'); $('#nav').style.setProperty('--i', i); } else b.removeAttribute('aria-current'); });
   $('#tools').innerHTML = [['three', 'cube', '3D view'], ['grain', 'grain', 'Wood grain'], ['lines', 'grid', 'Glue lines'], ['rotate', 'turn', 'Rotate the view']].map(([a, i, n]) => `<button class="icon-btn" data-act="view" data-arg="${a}" aria-pressed="${v[a]}" aria-label="${n}" title="${n}">${ic(i)}</button>`).join('');
+  $('#grain').innerHTML = seg('grain', [['end', 'End grain'], ['edge', 'Edge grain']], S.edge ? 'edge' : 'end');
   drawBoard(c);
   const top = $('#panel').scrollTop;
   $('#panel').innerHTML = view[S.tab](); $('#panel').scrollTop = top;
@@ -531,6 +540,16 @@ function sortList(e, li) {
 document.addEventListener('dragstart', e => e.preventDefault());
 
 // ---- start ----
+/** A phone keeps an app open for days. When it comes back to the front, offer the new version if there is one. */
+async function watchVersion() {
+  const ask = async () => { try { const r = await fetch('./', { method: 'HEAD', cache: 'no-cache' }); return r.ok ? r.headers.get('last-modified') || r.headers.get('etag') : null; } catch { return null; } };
+  const first = await ask(); let last = Date.now();
+  document.addEventListener('visibilitychange', async () => {
+    if (document.hidden || !first || Date.now() - last < 60000) return;
+    last = Date.now(); const v = await ask();
+    if (v && v !== first) toast('A new version is ready.', ['Update', 'reload']);
+  });
+}
 async function start() {
   matchMedia('(prefers-color-scheme: dark)').addEventListener('change', theme); theme();
   const code = (location.hash.match(/d=(.+)/) || [])[1];
@@ -549,5 +568,6 @@ async function start() {
   if (broken) toast('That link is incomplete or damaged, so it was not opened. Copy it again from the board.');
   addEventListener('hashchange', () => { const c = (location.hash.match(/d=(.+)/) || [])[1]; if (c && c !== S.link) openLink(location.hash); });
   if ('serviceWorker' in navigator && location.hostname !== 'localhost') navigator.serviceWorker.register('sw.js').catch(() => {});
+  watchVersion();
 }
 start();

@@ -38,8 +38,10 @@ small { display: block; color: var(--text-2); font-size: 13px; }
 .title { display: flex; align-items: center; gap: 4px; min-width: 0; height: 40px; } .title b { font-weight: 600; font-size: 17px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .title .ic { width: 16px; color: var(--text-2); }
 .icon-btn { width: 40px; height: 40px; display: inline-grid; place-items: center; border-radius: 10px; color: var(--text-2); flex: none; }
 .icon-btn[aria-pressed=true] { color: var(--text); background: var(--amber-tint); } .icon-btn.off { opacity: .3; }
-#stage { grid-area: stage; position: relative; padding: 0 52px 6px 14px; height: 36dvh; display: flex; flex-direction: column; gap: 6px; }
+#stage { grid-area: stage; position: relative; padding: 0 52px 6px 14px; height: 40dvh; display: flex; flex-direction: column; gap: 6px; }
 #view { flex: 1; min-height: 0; } #view svg { width: 100%; height: 100%; display: block; filter: drop-shadow(0 3px 7px rgb(0 0 0 / .22)); } #view [data-row] { cursor: pointer; }
+#grain { display: flex; justify-content: center; margin-right: -38px; } #grain .seg button { height: 28px; font-size: 13px; }
+#stats .next { display: inline-flex; align-items: center; gap: 4px; color: var(--text); text-decoration: underline; text-underline-offset: 3px; align-self: center; } .next .ic { width: 14px; height: 14px; }
 #tools { position: absolute; right: 6px; top: 0; display: flex; flex-direction: column; }
 #stats { display: flex; justify-content: center; align-items: baseline; gap: 14px; color: var(--text-2); font-variant-numeric: tabular-nums; margin-right: -38px; white-space: nowrap; font-size: 14px; } #stats b { color: var(--text); font-weight: 600; font-size: 15px; } #stats button { font-weight: 500; } #stats .warn { color: var(--warn); } #stats .bad { color: var(--bad); }
 #panel { grid-area: panel; overflow-y: auto; overscroll-behavior: contain; padding: 12px 14px calc(var(--nav-h) + var(--nav-b) + 22px); scroll-padding-bottom: calc(var(--nav-h) + var(--nav-b)); border-top: 1px solid var(--line); }
@@ -52,7 +54,7 @@ small { display: block; color: var(--text-2); font-size: 13px; }
 @media (prefers-reduced-motion: reduce) { #nav::before, #nav svg { transition: none; } }
 #side { display: none; }
 [data-tab=cut] #stage, [data-tab=ideas][data-sub=import] #stage { display: none; }
-[data-tab=ideas] #stage { height: 28dvh; }
+[data-tab=ideas] #stage { height: 32dvh; }
 
 .card { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 4px 12px; margin: 10px 0; }
 .field { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 52px; padding: 6px 0; } .field + .field { border-top: 1px solid var(--line); } .field > div:first-child { flex: 1 1 auto; min-width: 0; }
@@ -114,7 +116,7 @@ dialog { border: 0; padding: 0; color: inherit; background: var(--surface); widt
   #nav::before { left: 8px; top: 10px; bottom: auto; width: 68px; height: 64px; border-radius: 20px; translate: 0 calc(var(--i, 0) * 68px); }
   #nav button { flex: none; height: 64px; border-radius: 20px; font-size: 12px; } #nav button:hover:not([aria-current]) { color: var(--text); }
   #panel { border: 0; border-right: 1px solid var(--line); padding: 18px 18px 40px; scroll-padding-bottom: 0; }
-  #stage, [data-tab=ideas] #stage { height: auto; padding: 60px 36px 22px; gap: 18px; } #tools { top: 12px; right: 16px; flex-direction: row; } #stats { margin: 0; gap: 24px; font-size: 15px; } #stats b { font-size: 18px; }
+  #stage, [data-tab=ideas] #stage { height: auto; padding: 14px 36px 22px; gap: 18px; } #grain { margin: 0; justify-content: flex-start; } #grain .seg button { height: 34px; font-size: 15px; } #tools { top: 12px; right: 16px; flex-direction: row; } #stats { margin: 0; gap: 24px; font-size: 15px; } #stats b { font-size: 18px; }
   .icon-btn:hover, .chip-btn:hover:not([aria-pressed=true]), .wide:hover:not(.main):not(.quiet), .acts button:hover:not(.main) { background: var(--hover); }
   [data-tab=cut] #stage { display: flex; }
   #app[data-tab=cut] { grid-template-columns: 84px minmax(0, 1.5fr) minmax(0, 1fr); } [data-tab=cut] #panel { padding: 22px 32px 50px; }

@@ -41,6 +41,56 @@ function panelDefs(d, id, { grain, lines }) {
   }).join('');
 }
 
+/** Puts a face in the picture: flat, turned on its side, or as a solid board. sides(wall) draws the visible edges in 3D. */
+function scene(w, h, thick, face, o, sides) {
+  if (!o.three) {
+    const p = o.pad ?? 0.15;
+    return o.rotate ? { box: [-p, -p, h + 2 * p, w + 2 * p], body: `<g transform="matrix(0 -1 1 0 0 ${n(w)})">${face}</g>` } : { box: [-p, -p, w + 2 * p, h + 2 * p], body: face };
+  }
+  const X = o.rotate ? [0.6, -0.42] : [0.86, 0.3], Y = o.rotate ? [0.86, 0.3] : [-0.6, 0.42], t = thick * 0.85;
+  const M = [...X, ...Y, 0, 0], P = (x, y, z = 0) => { const p = apply(M, [x, y]); return [p[0], p[1] + z * 0.85]; };
+  let walls = '';
+  // pts: [x, y, depth]. Two points without a depth make a wall the full thickness of the board.
+  sides((pts, color, k) => {
+    const q = pts[0].length > 2 ? pts : [pts[0], pts[1], [...pts[1], thick], [...pts[0], thick]], f = shade(color, k);
+    walls += `<polygon points="${pt(q.map(v => P(...v)))}" fill="${f}" stroke="${f}" stroke-width=".02"/>`;
+  });
+  const c = [P(0, 0), P(w, 0), P(w, h), P(0, h)], x = c.map(p => p[0]), y = c.map(p => p[1]), pad = Math.max(w, h) * 0.04;
+  const low = o.rotate ? [P(0, 0), P(0, h), P(w, h)] : [P(0, h), P(w, h), P(w, 0)];
+  return {
+    box: [Math.min(...x) - pad, Math.min(...y) - pad, Math.max(...x) - Math.min(...x) + 2 * pad, Math.max(...y) - Math.min(...y) + t + 2 * pad],
+    body: `<polygon points="${pt(low.concat(low.map(p => [p[0], p[1] + t * 1.35]).reverse()))}" fill="#000" opacity=".16"/>${walls}<g transform="matrix(${M.map(n).join(' ')})">${face}</g>`,
+  };
+}
+
+/** Long grain: lines that wander a little along the strip. */
+function streaks(pi, si, x0, x1, len) {
+  const r = k => hash(pi * 97 + si, 40 + k), count = Math.max(2, Math.round((x1 - x0) / 0.13));
+  let path = '';
+  for (let i = 0; i < count; i++) {
+    const x = x0 + (x1 - x0) * (i + 0.2 + 0.6 * r(i)) / count, bow = (r(99) - 0.5) * 0.5 + (r(i + 50) - 0.5) * 0.12;
+    path += `M${n(x)} 0C${n(x + bow)} ${n(len * 0.33)} ${n(x - bow * 0.6)} ${n(len * 0.66)} ${n(x + bow * 0.3)} ${n(len)}`;
+  }
+  return path;
+}
+
+/** One panel as an edge-grain board: the strips running the full length, before any crosscuts. */
+export function edgeSvg(d, i, len, o = {}) {
+  const p = d.panels[i], id = 'e' + ++uid + '_', T = p.thick, polys = panelPolys(p), w = edges(p).at(-1).b, rc = o.three ? 0 : Math.min(d.settings.corner, w / 2, len / 2);
+  const wood = Object.fromEntries(d.woods.map(z => [z.id, z])), tone = q => { const z = wood[p.strips[q.strip].wood]; return q.sap ? z.sap : z.color; };
+  let clips = `<clipPath id="${id}f"><rect width="${n(w)}" height="${n(len)}" rx="${n(rc)}"/></clipPath>`, face = '';
+  polys.forEach((q, k) => {
+    const x0 = q.pts[0][0], x1 = q.pts[1][0], fill = o.grain ? shade(tone(q), (hash(i * 31 + q.strip, 5) - 0.5) * 0.12) : tone(q), rect = `<rect x="${n(x0)}" width="${n(x1 - x0)}" height="${n(len)}"`;
+    face += `${rect} fill="${fill}" stroke="${o.lines ? '#1a120b' : fill}" stroke-width="${o.lines ? 0.04 : 0.012}"/>`;
+    if (o.grain) { clips += `<clipPath id="${id}c${k}">${rect}/></clipPath>`; face += `<path clip-path="url(#${id}c${k})" d="${streaks(i, q.strip, x0, x1, len)}" fill="none" stroke="#2a1608" stroke-opacity=".17" stroke-width=".035"/>`; }
+  });
+  const { box, body } = scene(w, len, T, `<g clip-path="url(#${id}f)">${face}</g>`, o, wall => {
+    for (const q of polys) wall(q.pts.map(([x, z]) => [x, len, z]), tone(q), -0.22);
+    wall(o.rotate ? [[0, 0], [0, len]] : [[w, 0], [w, len]], tone(o.rotate ? polys[0] : polys.at(-1)), -0.38);
+  });
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${box.map(n).join(' ')}" role="img" aria-label="${esc(d.name)}, edge grain"><defs>${clips}</defs>${body}</svg>`;
+}
+
 /** The finished board. o: {three, grain, lines, rotate, sel (rows to highlight), pad} */
 export function boardSvg(d, o = {}) {
   const L = o.layout || layout(d), id = 'b' + ++uid + '_', { w, h } = L, s = d.settings;
@@ -53,31 +103,19 @@ export function boardSvg(d, o = {}) {
   const sel = (o.sel || []).map(i => L.rows[i]).filter(Boolean).map(r => `<rect x="0" y="${n(r.y)}" width="${n(w)}" height="${n(r.h)}" fill="none" stroke="#f7b538" stroke-width="${n(Math.max(w, h) / 110)}"/>`).join('');
   const face = `<g clip-path="url(#${id}f)">${uses}${groove}</g>${sel}`;
   const clip = `<clipPath id="${id}f"><rect width="${n(w)}" height="${n(h)}" rx="${n(rc)}"/></clipPath>`;
-  let box, body;
-  if (!o.three) {
-    const p = o.pad ?? 0.15;
-    box = o.rotate ? [-p, -p, h + 2 * p, w + 2 * p] : [-p, -p, w + 2 * p, h + 2 * p];
-    body = o.rotate ? `<g transform="matrix(0 -1 1 0 0 ${n(w)})">${face}</g>` : face;
-  } else {
-    const X = o.rotate ? [0.6, -0.42] : [0.86, 0.3], Y = o.rotate ? [0.86, 0.3] : [-0.6, 0.42], t = s.thick * 0.85;
-    const M = [...X, ...Y, 0, 0], P = (x, y) => apply(M, [x, y]);
+  const wood = Object.fromEntries(d.woods.map(z => [z.id, z]));
+  const { box, body } = scene(w, h, s.thick, face, o, wall => {
     // The two sides you can see: the end of the last row, and one end of every row.
-    const sideX = o.rotate ? 0 : w, wood = Object.fromEntries(d.woods.map(z => [z.id, z]));
-    let sides = '';
-    const wall = (a, b, color, k) => { const p = P(...a), q = P(...b); const f = shade(color, k); sides += `<polygon points="${pt([p, q, [q[0], q[1] + t], [p[0], p[1] + t]])}" fill="${f}" stroke="${f}" stroke-width=".02"/>`; };
+    const sideX = o.rotate ? 0 : w, on = (v, u, k) => Math.abs(v[k] - u) < 1e-6;
     for (const q of facePolys(d, L)) {
       const color = q.sap ? wood[q.wood].sap : wood[q.wood].color;
       q.pts.forEach((a, i) => {
-        const b = q.pts[(i + 1) % q.pts.length], on = (v, u, k) => Math.abs(v[k] - u) < 1e-6;
-        if (on(a, h, 1) && on(b, h, 1)) wall(a, b, color, -0.22);
-        if (on(a, sideX, 0) && on(b, sideX, 0)) wall(a, b, color, -0.38);
+        const b = q.pts[(i + 1) % q.pts.length];
+        if (on(a, h, 1) && on(b, h, 1)) wall([a, b], color, -0.22);
+        if (on(a, sideX, 0) && on(b, sideX, 0)) wall([a, b], color, -0.38);
       });
     }
-    const c = [P(0, 0), P(w, 0), P(w, h), P(0, h)], x = c.map(p => p[0]), y = c.map(p => p[1]), pad = Math.max(w, h) * 0.04;
-    box = [Math.min(...x) - pad, Math.min(...y) - pad, Math.max(...x) - Math.min(...x) + 2 * pad, Math.max(...y) - Math.min(...y) + t + 2 * pad];
-    const low = o.rotate ? [P(0, 0), P(0, h), P(w, h)] : [P(0, h), P(w, h), P(w, 0)];
-    body = `<polygon points="${pt(low.concat(low.map(p => [p[0], p[1] + t * 1.35]).reverse()))}" fill="#000" opacity=".16"/>${sides}<g transform="matrix(${M.map(n).join(' ')})">${face}</g>`;
-  }
+  });
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${box.map(n).join(' ')}" role="img" aria-label="${esc(d.name)}"><defs>${defs}${clip}</defs>${body}</svg>`;
 }
 
