@@ -80,20 +80,6 @@ export function sizes(d, c) {
 
 export const rowName = r => letter(r.p) + (r.t ? ' turned' : '') + (r.f ? ' flipped' : '') ;
 
-export function steps(d, c) {
-  const f = v => fmtLen(v, d.units), many = c.used.length > 1, set = d.settings;
-  const angled = c.strips.some(s => s.left || s.right), out = [];
-  out.push(['Mill the lumber', `Plane to finished thickness: ${c.used.map(p => `${many ? `panel ${p.id} ` : ''}${f(p.thick)}`).join(', ')}. Joint one edge of each board.`]);
-  out.push(['Rip the strips', `Cut every strip in the cut list and mark its number on the end.${angled ? ' Angled strips are ripped square first, then beveled. Sizes are at the wide points.' : ''}`]);
-  out.push([many ? 'Glue the panels' : 'Glue the panel', `Glue the strips in the order shown, face up as drawn. Let it dry, then scrape and flatten.${angled ? ' Tape the outside faces so angled strips do not slide.' : ''} Take off as little as possible: row height is the panel thickness.`]);
-  out.push(['Crosscut the slices', `Square one end, then cut ${c.used.map(p => `${p.slices} slices${many ? ` from panel ${p.id}` : ''}`).join(', ')} at ${f(c.slice)}. ${set.flatten ? `That leaves ${f(set.flatten)} for flattening. ` : ''}Keep the slices in order with the same face up.`]);
-  out.push(['Lay out the rows', 'Stand the slices on end and follow the row chart. Turned: rotate it half a turn, end for end, same face up. Flipped: roll it over so the other face is up, ends staying where they are.']);
-  out.push(['Glue the board', `Glue the rows, a few at a time if there are many. Finished size about ${f(c.width)} x ${f(c.length)}.`]);
-  if (c.layout.trimmed > 0.01) out.push(['Trim the sides', `Cut the uneven sides straight. Finished width is ${f(c.width)}.`]);
-  out.push(['Flatten and finish', `Flatten to ${f(set.thick)} with a router sled or drum sander, not a planer. ${set.corner ? `Round the corners to ${f(set.corner)}. ` : ''}${c.routed.juice ? `Rout a ${f(set.groove)} juice groove ${f(set.grooveInset)} in from the edge. ` : ''}${c.routed.handle ? `Rout a handle groove ${f(set.handle)} long, ${f(set.handleHeight)} tall and ${f(set.handleDepth)} deep, centered in both ${set.handleSide ? 'long' : 'short'} edges. ` : ''}Sand, wet the surface to raise the grain, sand again, then oil.`]);
-  return out;
-}
-
 /** Fit strips onto the boards you have. Stock: {wood, thick, width, length, qty}. Thickness is after planing. */
 export function packStock(strips, stock, kerf) {
   const boards = stock.flatMap((s, i) => Array.from({ length: Math.min(50, s.qty) }, () => ({ stock: i, ...s, used: 0, shelves: [], cuts: [] })));

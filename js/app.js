@@ -3,7 +3,7 @@ import * as C from './create.js';
 import * as P from './photo.js';
 import * as store from './store.js';
 import { layout, panelWidth, lengthFor } from './geometry.js';
-import { cutList, packStock, rowName, sizes, steps } from './cutlist.js';
+import { cutList, packStock, rowName, sizes } from './cutlist.js';
 import { boardSvg, edgeSvg, panelSvg, rowSvg, stockSvg, esc } from './render.js';
 import { parseLen, fmtNum, fmtLen, stepOf, style } from './units.js';
 import { dragList, dragging, settle, slideSwap } from './drag.js';
@@ -260,8 +260,7 @@ const view = {
     <h2>Cut from my wood</h2>${mine ? `${mine.missing.length ? `<p class="warn">Not enough wood for ${mine.missing.length} of ${c.strips.length} strips: ${mine.missing.map(s => s.id).join(', ')}</p>` : `<p class="good">${ic('check')}Your wood covers every strip.</p>`}
       ${mine.boards.map(b => `<div class="card pan">${stockSvg(b, S.d)}<p>${esc(wood(b.wood).name)}, ${f(b.thick)} x ${f(b.width)} x ${l(b.length)}</p></div>`).join('')}` : ''}
     <details ${S.stock.length ? '' : 'open'}><summary>${S.stock.length ? 'Edit my wood' : 'List your boards to check if this fits'}</summary>${stockList()}</details>
-    <h2>Sizes</h2>${facts(c)}
-    <h2>Steps</h2><ol class="steps card">${steps(S.d, c).map(([h, t]) => `<li><b>${esc(h)}</b><span>${esc(t)}</span></li>`).join('')}</ol>`;
+    <h2>Sizes</h2>${facts(c)}`;
   },
 };
 const warnings = c => c.warnings.map(w => `<p class="${w.bad ? 'bad' : 'warn'}">${esc(w.text)}</p>`).join('');

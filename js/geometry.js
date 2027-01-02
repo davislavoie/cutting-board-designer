@@ -87,7 +87,7 @@ export function facePolys(d, L = layout(d)) {
 }
 
 /** The routed grooves that fit on a board of this size. juice: how far in its center line runs. handle: dx, dy is its place on the face.
- *  A groove that is asked for but doesn't fit is null here, with a warning: it is never drawn or put in the steps. */
+ *  A groove that is asked for but doesn't fit is null here, with a warning: it is never drawn or listed. */
 export function grooves(set, w, h, thick) {
   const out = { juice: 0, handle: null, problems: [] }, eps = 1e-6;
   if (set.groove) {

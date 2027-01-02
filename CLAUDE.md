@@ -12,7 +12,7 @@ Read `HANDOFF.md` for the current state and `docs/plan.md` for the design before
   - several panels combined in one end-grain board, in any order (e.g. every other row), with any rows flipped
   - random pattern generator
   - "wood I have" as input, giving example boards that can be made from it
-  - an existing design as input, giving the cut list and the steps to make it
+  - an existing design as input, giving the cut list to make it (no written steps: Davis had them removed)
 - As clean as possible. Phone: tabs along the bottom. Desktop: its own layout. Dark and light mode.
 - Default wood colors that can be changed, and sapwood options.
 - A clean cut list to print or save as PDF, for use in the shop.

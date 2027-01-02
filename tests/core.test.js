@@ -4,7 +4,7 @@ import { boardSvg, edgeSvg } from '../js/render.js';
 import { parseLen, fmtNum, style } from '../js/units.js';
 import { symmetric, symmetricRows, newDesign, normalize, strip, row, encode, decode, fromCbdjs, removePanel, SETTINGS } from '../js/model.js';
 import { layout, facePolys, area, slicesFrom, lengthFor, grooves } from '../js/geometry.js';
-import { cutList, packStock, steps, sizes } from '../js/cutlist.js';
+import { cutList, packStock, sizes } from '../js/cutlist.js';
 import { target, offset } from '../js/drag.js';
 import { readPhoto, photoToDesign, homography, segment } from '../js/photo.js';
 import { pattern, gallery, fromStock, gridToDesign, classics, STYLE_NAMES, vary } from '../js/create.js';
@@ -207,9 +207,9 @@ test('juice and handle grooves: placed right, left out when they do not fit', as
   for (const o of [{ handle: 11.5 }, { handleHeight: 1.1 }, { handleDepth: 2, handleSide: 1, w: 6 }]) { r = g(o, o.w); assert.equal(r.handle, null); assert.equal(r.problems.length, 1); }
   r = g({}, 2.4, 18); assert.equal(r.juice, 0);
   assert.equal(g({ handleDepth: 1, handleHeight: 1 }).problems.length, 1);   // the two cuts would meet
-  const d = newDesign({ settings: set({}) }), text = d => steps(d, cutList(d)).at(-1)[1];
-  assert.match(text(d), /juice groove/); assert.match(text(d), /handle groove 4" long.*both short edges/);
-  d.settings.handle = 20; assert.doesNotMatch(text(d), /handle/); assert.ok(cutList(d).warnings.length);
+  const d = newDesign({ settings: set({}) }), routed = () => cutList(d).routed;
+  assert.ok(routed().juice); assert.ok(routed().handle);
+  d.settings.handle = 20; assert.equal(routed().handle, null); assert.ok(cutList(d).warnings.length);
   const old = newDesign(); for (const k in old.settings) if (k.startsWith('handle')) delete old.settings[k];
   assert.equal(normalize(old).settings.handle, 0);                     // boards saved before handles existed
   d.settings.handleSide = 1; assert.deepEqual((await decode(await encode(d))).settings, d.settings);
@@ -225,7 +225,7 @@ test('CBDJS link', () => {
 });
 
 test('classics are clean; removing a panel keeps rows right', () => {
-  for (const d of classics(newDesign())) { covers(d); assert.deepEqual(cutList(d).warnings, [], d.name); assert.ok(steps(d, cutList(d)).length >= 7); }
+  for (const d of classics(newDesign())) { covers(d); assert.deepEqual(cutList(d).warnings, [], d.name); }
   const d = newDesign({ panels: [1, 2, 3].map(w => ({ thick: 1, strips: [strip('maple', w)] })), seq: [row(0), row(1), row(2)] });
   removePanel(d, 1); assert.deepEqual(d.seq.map(r => r.p), [0, 1]);
 });

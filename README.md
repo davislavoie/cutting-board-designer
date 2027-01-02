@@ -7,7 +7,7 @@ Design end-grain cutting boards in the browser, see the finished pattern, and pr
 - Random pattern ideas, with locks for the parts you want to keep
 - List the wood you have: get boards that fit it, with a cutting layout
 - Take a photo of a board with straight cuts: it finds the rows, the width of every strip and the woods, and gives the cut list. Or draw one by hand
-- Print or save a PDF with the cut list, glue-up order, row chart and steps
+- Print or save a PDF with the cut list, glue-up order and row chart
 - Every board fits in a link. Nothing is uploaded; there is no server.
 
 ## Run it

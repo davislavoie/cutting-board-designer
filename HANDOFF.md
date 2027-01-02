@@ -8,12 +8,12 @@ Updated 1 Jan 2027. All tests pass. Rules: `CLAUDE.md`. Design and background: `
 
 ## Next steps
 1. Waiting for Davis's yes: sync boards across devices through GitHub, plus a "Back up all boards" file button. Proposed: a separate **private** repo (this one is public), a fine-grained token that can only read and write that repo, pasted into the app once per device, never in chat or in files. Newest version of a board wins and the older one is kept as a copy. No "Sign in with GitHub": that needs a server. Needs `connect-src https://api.github.com` in the page's security policy (`index.html`).
-2. Asked, not answered: edge-grain boards as a real board type with their own cut list and steps.
+2. Asked, not answered: edge-grain boards as a real board type with their own cut list.
 3. Davis tries on the iPhone: Print or PDF from the Home Screen app, importing a real photo of a board, the feel of dragging, how solid the glass bar looks.
 4. Davis picks a license (none in the repo yet; no CBDJS code was copied, so any is possible).
 
 ## Code map
-- `js/model.js` design data, checks on outside input, links. `geometry.js` shapes. `cutlist.js` cut list, steps, fitting strips on boards.
+- `js/model.js` design data, checks on outside input, links. `geometry.js` shapes. `cutlist.js` cut list, sizes, fitting strips on boards.
 - `create.js` random styles, ideas from stock, drawn grid, classics. `photo.js` reading a board from a photo. `render.js` SVG drawings. `print.js` printout. `app.js` interface. `store.js` saved boards. `drag.js` reordering lists.
 - Every change to a design goes through `commit()` in `app.js`.
 
@@ -31,14 +31,14 @@ Updated 1 Jan 2027. All tests pass. Rules: `CLAUDE.md`. Design and background: `
 - Redraws replace HTML, so `later()` waits while a finger or mouse button is down (else the tap is lost), and a click first saves the text box being typed in.
 - New files must be added to the list in `sw.js` (a test checks).
 - Boards live in the browser's storage on each device. Clearing website data deletes them, Safari may delete them after about 7 days without a visit, and the Home Screen app has its own storage, separate from Safari. Never tell Davis to clear website data.
-- Grooves (Board tab): the juice groove is switched on and off with the button by the board, next to 3D and glue lines (Davis asked), and its sizes show in the Board tab while it is on. It is saved with the board, unlike the other view buttons. Handle grooves switch in the Board tab. A size of 0 means off. `grooves()` in `geometry.js` decides what fits. One that doesn't fit is never drawn or put in the steps, and gives a warning. Handles are dashed in the flat view (they are under the surface) and shown on the side in 3D.
+- Grooves (Board tab): the juice groove is switched on and off with the button by the board, next to 3D and glue lines (Davis asked), and its sizes show in the Board tab while it is on. It is saved with the board, unlike the other view buttons. Handle grooves switch in the Board tab. A size of 0 means off. `grooves()` in `geometry.js` decides what fits. One that doesn't fit is never drawn or listed, and gives a warning. Handles are dashed in the flat view (they are under the surface) and shown on the side in 3D.
 - The file picker's input must stay on the page while the picker is open (`choose()` in `app.js`): a loose one made Davis's photo do nothing on the iPhone (fixed, confirmed on the phone).
 - Photo corners: never replace the circle during a drag, and `touchstart` on it is canceled, or an iPhone selects text instead. A magnifier (`#loupe`) shows the spot under the finger. Tried in Safari's engine, not yet confirmed on the phone.
 - Photo import (`photo.js`, rebuilt 1 Jan 2027, Davis asked for real edge detection): straighten, take out glare and light slope, find rows, group rows that came from one panel (also turned end for end), average them, then find each panel's cuts and woods. It picks the row direction itself. No block counts anymore; the block grid is only for drawing by hand. Straight cuts only. Glue lines between two strips of the same wood are not seen.
 - `tests/browser/photos.mjs` (in `run.sh`) measures it on 140 simulated photos of 35 known boards: under 0.5% of the area wrong on average in any light and with a corner out of frame. On Davis's five real photos the rows came out right. Glare or sapwood can split one wood into two shades: naming both the same wood joins them and the panels. Wood names are a guess. A busy random mosaic gives many different panels and is only roughly right. On steep photos the guessed board length is off, so it has to be typed in. Davis's photos are not in the repo.
 - "A corner is outside the photo" draws the photo smaller so corners can go past its edge; slices that show the missing part fill it in.
 - Sizes (Davis asked, 1 Jan 2027): source board length and thickness, end-grain thickness and kerf are together at the top of the Board tab, with "What you get" under them (also in Cut list and the printout). Typing a source length switches the board from row count to wood length. Sizes show as decimals, kept as typed; Fractions is a choice per device (`style.fractions` in `units.js`), not part of the board.
-- The printout is bare on purpose (Davis: users know how to make a board): row chart, sizes, wood, strips, edge-grain glue-up with the crosscuts (`glueSvg`). No steps, tips or notes; only warnings that make the board impossible. Steps stay in the Cut list tab.
+- The printout is bare on purpose (Davis: users know how to make a board): row chart, sizes, wood, strips, edge-grain glue-up with the crosscuts (`glueSvg`). No steps, tips or notes; only warnings that make the board impossible. The Cut list tab has no steps either (Davis asked).
 - Symmetric (Strips and Rows tabs) mirrors the left or top half onto the other and keeps the size. Mirror (Strips) doubles the width.
 - Prices are left out of links.
 - Not built: angled patterns from a photo, finding the corners by itself, cutting and re-gluing a finished end-grain board.
