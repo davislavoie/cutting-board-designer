@@ -286,7 +286,12 @@ export function readPhoto(img, corners, woods, k = 0, way = null) {
 }
 
 /** The panels with their strips joined where two colors were given the same wood. Panels that then match, as they are or end for end, are one: cuts a little apart are averaged. */
-export function settlePanels({ rows, panels, palette }) {
+export function settlePanels(read) {
+  // A panel that looks nearly the same from both ends could have been turned or shifted. A small shift is how such a board is made.
+  const slid = joinShifted(samePanels(read, false), true), turned = joinShifted(samePanels(read, true), false);
+  return slid.rows.some(r => r.s) && slid.panels.length <= turned.panels.length ? slid : turned;
+}
+function samePanels({ rows, panels, palette }, turns) {
   const count = panels.map((_, p) => rows.filter(r => r.p === p).length), out = [], where = [];
   panels.forEach((p, i) => {
     let x = 0; const strips = [];
@@ -295,7 +300,7 @@ export function settlePanels({ rows, panels, palette }) {
     const back = strips.map((s, k) => ({ wood: s.wood, b: k ? 1 - strips[k - 1].b : 1 })).reverse();
     const fits = (q, mine) => Math.abs(q.thick - p.thick) < 0.2 * q.thick && mine.length === q.strips.length && mine.every((s, k) => s.wood === q.strips[k].wood && Math.abs(s.b - q.strips[k].b) < 0.028);
     let m = out.findIndex(q => fits(q, strips)), t = false;
-    if (m < 0) { m = out.findIndex(q => fits(q, back)); t = m >= 0; }
+    if (m < 0 && turns) { m = out.findIndex(q => fits(q, back)); t = m >= 0; }
     if (m < 0) m = out.push({ thick: p.thick, n: count[i], strips }) - 1;
     else {
       const q = out[m], n = q.n + count[i], mine = t ? back : strips;
@@ -303,14 +308,63 @@ export function settlePanels({ rows, panels, palette }) {
     }
     where.push({ m, t });
   });
-  return { panels: out, rows: rows.map(r => ({ p: where[r.p].m, t: r.t !== where[r.p].t })) };
+  return { panels: out, rows: rows.map(r => ({ p: where[r.p].m, t: r.t !== where[r.p].t, s: 0 })) };
+}
+
+const MAX_SHIFT = 0.2, EDGE = 0.02, SMALL = 0.015;
+const cutsOf = p => p.strips.slice(0, -1).map(s => s.b), widthOf = p => p.strips.at(-1).b;
+/** The strip of a panel at x, as its wood and width. */
+function stripAt(p, x) { const k = p.strips.findIndex(s => x < s.b); return x < 0 || k < 0 ? null : { wood: p.strips[k].wood, w: p.strips[k].b - (k ? p.strips[k - 1].b : 0) }; }
+/** How far panel b sits to the right inside the same, longer panel as a, and which cuts are the same. Null if they aren't one panel. Strips end at .b.
+ *  little: only shifts well under a strip. */
+function shiftOf(a, b, little) {
+  const A = cutsOf(a), B = cutsOf(b), W = widthOf(a), thin = Math.min(...[A, B].flatMap(l => l.slice(1).map((x, k) => x - l[k])));
+  let best = null;
+  for (const p of A) for (const q of B) {
+    const d = p - q, lo = Math.max(0, d) + EDGE, hi = Math.min(W, d + 1) - EDGE;
+    if (Math.max(W, d + 1) - Math.min(0, d) > 1 + MAX_SHIFT || (little && Math.abs(d) > 0.75 * thin)) continue;
+    const pairs = A.map((x, i) => [i, B.findIndex(y => Math.abs(y + d - x) < 0.014)]).filter(v => v[1] >= 0);
+    const alone = A.filter((x, i) => x > lo && x < hi && !pairs.some(v => v[0] === i)).length + B.filter((y, k) => y + d > lo && y + d < hi && !pairs.some(v => v[1] === k)).length;
+    let other = 0; for (let i = 0; i < 100; i++) { const x = lo + (hi - lo) * (i + 0.5) / 100; if (stripAt(a, x).wood !== stripAt(b, x - d).wood) other++; }
+    // A few strips may have been taken for another wood, or joined with their neighbor, if the rest leaves no doubt.
+    const sure = pairs.length >= 3 && !alone && other <= 4, likely = pairs.length >= 6 && alone <= pairs.length / 4 && other <= 26 && Math.abs(d) >= SMALL;
+    if (!sure && !likely) continue;
+    const mean = pairs.reduce((t, [i, k]) => t + A[i] - B[k], 0) / pairs.length, score = (sure ? 0 : 1 + alone) + Math.abs(mean);
+    if (!best || score < best.score - 0.001) best = { d: Math.abs(mean) < SMALL ? 0 : mean, score, pairs };
+  }
+  return best;
+}
+/** Rows that show the same strips a little further along come from one panel: its slices were shifted before gluing and the overhang cut off. */
+function joinShifted({ panels, rows }, little) {
+  const out = [], where = [];
+  for (const p of panels) {
+    let m = -1, hit = null;
+    out.some((q, i) => { hit = Math.abs(q.thick - p.thick) < 0.2 * q.thick ? shiftOf(q, p, little) : null; if (hit) m = i; return hit; });
+    if (!hit) { where.push({ m: out.push({ ...p }) - 1, at: 0 }); continue; }
+    const q = out[m], n = q.n + p.n, { d, pairs } = hit, A = cutsOf(q), B = cutsOf(p), W = widthOf(q), lo = Math.min(0, d), end = Math.max(W, d + 1);
+    // Every cut either one shows. Where they name different woods, the one that found the narrower strip saw more.
+    const cuts = [...A.map((x, i) => { const v = pairs.find(v => v[0] === i); return v ? (x * q.n + (B[v[1]] + d) * p.n) / n : x; }), ...B.filter((_, k) => !pairs.some(v => v[1] === k)).map(y => y + d)];
+    if (d < 0) cuts.push(0); if (d + 1 > W) cuts.push(W);
+    const ends = [...cuts.filter(x => x > lo && x < end).sort((x, y) => x - y), end], strips = [];
+    ends.forEach((e, i) => {
+      const x = (e + (i ? ends[i - 1] : lo)) / 2, u = stripAt(q, x), v = stripAt(p, x - d), wood = (!u || (v && (v.w < 0.8 * u.w || (v.w < 1.25 * u.w && p.n > q.n))) ? v : u).wood;
+      if (strips.at(-1)?.wood === wood) strips.at(-1).b = e - lo; else strips.push({ wood, b: e - lo });
+    });
+    for (const w of where) if (w.m === m) w.at -= lo;
+    out[m] = { thick: (q.thick * q.n + p.thick * p.n) / n, n, strips }; where.push({ m, at: d - lo });
+  }
+  if (out.length === panels.length) return { panels, rows };
+  const W = out.map(p => p.strips.at(-1).b), moved = rows.map(r => { const { m, at } = where[r.p]; return { p: m, t: r.t, s: r.t ? at + 1 - W[m] : -at }; });
+  // What all rows share has to be the board in the photo, no wider.
+  const share = Math.min(...moved.map(r => W[r.p] + r.s)) - Math.max(...moved.map(r => r.s)), low = Math.min(...moved.map(r => r.s));
+  return share > 1.005 ? { panels, rows } : { panels: out, rows: moved.map(r => ({ ...r, s: r.s - low })) };
 }
 
 /** What was read, as a design of this size. Cuts are rounded to sizes you can set a saw to. */
 export function photoToDesign(base, read, width, length) {
   const { rows, panels } = settlePanels(read), u = base.units === 'mm' ? 1 / 25.4 : 1 / 16, snap = v => Math.max(u, Math.round(v / u) * u);
   // A slice that is the same from both ends doesn't need turning.
-  const seq = rows.map(r => { const s = panels[r.p].strips, same = s.every((x, k) => x.wood === s[s.length - 1 - k].wood && Math.abs(x.b - (k === s.length - 1 ? 1 : 1 - s[s.length - 2 - k].b)) < 0.006); return row(r.p, r.t && !same); }), rep = shortest(seq);
+  const seq = rows.map(r => { const s = panels[r.p].strips, W = s.at(-1).b, same = s.every((x, k) => x.wood === s[s.length - 1 - k].wood && Math.abs(x.b - (k === s.length - 1 ? W : W - s[s.length - 2 - k].b)) < 0.006); return row(r.p, r.t && !same, false, Math.round(r.s * width / u) * u); }), rep = shortest(seq);
   return normalize({
     ...clone(base), name: 'Imported board', size: 'count', mode: rep ? 'repeat' : 'custom', seq: rep || seq, count: rows.length,
     panels: panels.map(p => {

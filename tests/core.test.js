@@ -163,6 +163,23 @@ test('photo: one panel with every other slice turned, standing upright', () => {
   const r = readPhoto(...photo((u, v) => RGB[at(Math.floor(u * 8) % 2 ? 10 - v * 10 : v * 10)]), newDesign().woods), d = photoToDesign(newDesign(), r, 10, 10);
   assert.equal(r.way, 1); assert.equal(d.panels.length, 1); assert.equal(d.seq.length, 2); assert.equal(d.count, 8); assert.notEqual(d.seq[0].t, d.seq[1].t);
 });
+test('photo: slices of one panel, slid sideways and trimmed, are one panel with a shift', () => {
+  const P = [['walnut', 1.5], ['cherry', 2], ['maple', 1.25], ['walnut', 1], ['cherry', 2.5], ['maple', 2], ['walnut', 2.25]], at = x => { for (const [w, n] of P) { if (x < n) return w; x -= n; } return 'walnut'; };
+  for (const first of [0, 1]) {
+    const from = k => (k % 2 === first ? 0 : 0.5), r = readPhoto(...photo((u, v) => RGB[at(u * 12 + from(Math.floor(v * 10)))]), newDesign().woods, 0, 0), d = photoToDesign(newDesign(), r, 12, 12), L = layout(d);
+    assert.equal(d.panels.length, 1); assert.equal(d.seq.length, 2); near(Math.abs(d.seq[0].s - d.seq[1].s), 0.5, 0.07); assert.equal(d.seq[first].s > d.seq[1 - first].s, true);
+    near(L.w, 12, 0.13); near(L.trimmed, 0.5, 0.13); d.panels[0].strips.forEach((s, k) => { assert.equal(s.wood, P[k][0]); near(s.w, P[k][1], 0.13); });
+  }
+});
+test('photo: a symmetric panel is read as shifted, not turned, also when a strip was taken for another wood', () => {
+  const P = l => ({ thick: 1 / 16, strips: l.split(' ').map(x => ({ c: +x[0], w: +x.slice(1) })) }), palette = ['walnut', 'cherry', 'hickory', 'maple'].map(wood => ({ wood }));
+  const panels = [P('0.027 1.081 2.169 0.075 1.083 3.092 1.075 0.090 1.081 2.081 1.081 0.065'), P('0.058 1.090 2.083 1.085 0.077 1.087 3.085 1.081 0.083 2.165 1.077 0.029')];
+  const d = photoToDesign(newDesign(), { palette, panels, rows: Array.from({ length: 16 }, (_, i) => ({ p: i % 2, t: false })) }, 11, 16);
+  assert.equal(d.panels.length, 1); assert.deepEqual(d.seq.map(r => [r.t, r.s]), [[false, 0], [false, 0.4375]]);
+  assert.equal(d.panels[0].strips.map(s => s.wood[0]).join(''), 'wchcwcmcwchcw');
+  // two panels that differ in one strip stay two panels
+  const two = photoToDesign(newDesign(), { palette, panels: [P('0.2 1.2 2.2 3.1 0.1 1.2'), P('0.2 1.2 3.2 2.1 0.1 1.2')], rows: [{ p: 0, t: false }, { p: 1, t: false }] }, 11, 4); assert.equal(two.panels.length, 2);
+});
 test('photo: two shades given the same wood become one strip and one panel', () => {
   const read = { rows: [{ p: 0, t: false }, { p: 1, t: false }], palette: [{ wood: 'maple' }, { wood: 'maple' }, { wood: 'walnut' }], panels: [{ thick: 0.5, strips: [{ c: 0, w: 0.3 }, { c: 1, w: 0.3 }, { c: 2, w: 0.4 }] }, { thick: 0.5, strips: [{ c: 2, w: 0.41 }, { c: 0, w: 0.59 }] }] };
   const d = photoToDesign(newDesign(), read, 10, 3); assert.equal(d.panels.length, 1); assert.equal(d.panels[0].strips.length, 2); assert.deepEqual(d.seq.map(r => r.t), [false, true]);

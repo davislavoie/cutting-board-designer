@@ -152,6 +152,19 @@ const at = path => { const k = path.split('.'), last = k.pop(); return { root: k
 const byRows = path => S.d.size === 'count' && /^d\.panels\.\d+\.length$/.test(path);
 const sourceLength = i => (S.d.size === 'count' && cutList(S.d).panels[i].length) || S.d.panels[i].length;
 const read = path => { const a = at(path); if (byRows(path)) return sourceLength(+path.split('.')[2]); return a.in(a.root === 'd' ? S.d : S[a.root])[a.last]; };
+/** How far every other row is shifted. 0 if the rows aren't shifted that way. */
+const stagger = d => {
+  const [a, b] = d.seq, even = d.mode === 'custom' || d.seq.length % 2 === 0;
+  return b && even && d.seq.every((r, i) => Math.abs(r.s - (i % 2 ? b : a).s) < 1e-6) ? b.s - a.s : 0;
+};
+/** Shifts every other row and leaves the rest of the pattern as it is. */
+function shiftRows(v) {
+  commit(d => {
+    if (d.mode === 'repeat' && d.seq.length % 2 && v && d.seq.length * 2 <= M.MAX.rows) d.seq = [...d.seq, ...M.clone(d.seq)];
+    d.seq.forEach((r, i) => { r.s = i % 2 ? v : 0; });
+    if (!v && d.mode === 'repeat') d.seq = C.shortest(d.seq) || d.seq;
+  });
+}
 function write(path, v) {
   const a = at(path);
   if (a.root === 'd') return commit(d => { if (byRows(path)) sizeByLength(d); a.in(d)[a.last] = v; });
@@ -186,18 +199,16 @@ const view = {
     }).join('')}</ol>
     <button class="wide" data-act="addStrip">${ic('plus')}Add strip</button>
     <div class="chips tools">${[['symmetric', 'Symmetric'], ['mirror', 'Mirror'], ['double', 'Repeat'], ['reverse', 'Reverse'], ['shuffle', 'Shuffle'], ['even', 'Same widths'], ['swap', 'Swap woods']].map(([k, t]) => `<button class="chip-btn" data-act="panelTool" data-arg="${k}">${t}</button>`).join('')}</div>
-    <div class="card">${field('Panel thickness', len(`d.panels.${i}.thick`, p.thick, 'panel thickness'), 'Sets how tall its rows are')}
-      ${S.d.size === 'length' ? field('Wood length', len(`d.panels.${i}.length`, p.length, 'wood length')) : ''}
-      ${many ? field('Scale to a width', len('fit', panelWidth(p), 'panel width', false)) : field('Panel width', len('fit', panelWidth(p), 'panel width', false), 'Scales every strip')}</div>
     <button class="wide quiet" data-act="woods">Wood colors and prices</button>`;
   },
 
   rows() {
-    const d = S.d, n = d.panels.length, custom = d.mode === 'custom';
+    const d = S.d, n = d.panels.length, custom = d.mode === 'custom', L = layout(d);
     const presets = [['same', 'Plain'], ['turn', 'Turn every other'], ['flip', 'Flip every other'], ['both', 'Turn, flip, both'], ...(n > 1 ? [['alt', 'Alternate panels'], ['altturn', 'Alternate, then turned'], ['block', 'Two of each']] : []), ['brick', 'Shift every other'], ['symmetric', 'Symmetric'], ['random', 'Random order']];
     return `
     <div class="card">${field('Size the board by', seg('size', [['count', 'Rows'], ['length', 'Wood length']], d.size))}
       ${d.size === 'count' ? (custom ? '' : field('Rows', num('d.count', d.count, 'rows'))) : d.panels.map((p, i) => field(`${n > 1 ? `Panel ${M.letter(i)} w` : 'W'}ood length`, len(`d.panels.${i}.length`, p.length, 'wood length'))).join('')}</div>
+    <div class="card">${field('Shift every other row', len('shift.s', stagger(d), 'shift'), L.trimmed > 0.01 ? `Overhang cut off: ${l(L.trimmed)}, leaving ${l(L.w)} wide` : 'Slides it sideways. The overhang is cut off')}</div>
     <h2>Quick patterns</h2><div class="chips">${presets.map(([k, t]) => `<button class="chip-btn" data-act="preset" data-arg="${k}">${t}</button>`).join('')}</div>
     <div class="head"><h2>${custom ? 'Every row' : 'Repeating pattern'}</h2>${seg('mode', [['repeat', 'Repeat'], ['custom', 'Each row']], d.mode)}</div>
     <ol class="list rows">${d.seq.map((r, k) => `<li class="${S.sel === k ? 'on' : ''}" data-i="${k}"><div class="line">
@@ -217,7 +228,7 @@ const view = {
     <div class="card">${field('Name', `<input class="text" data-txt="d.name" data-k="name" value="${esc(S.d.name)}" maxlength="60" aria-label="Board name">`)}
       ${field('Units', seg('units', [['in', 'Inches'], ['mm', 'mm']], U()))}
       ${U() === 'in' ? field('Show sizes as', seg('numbers', [['dec', 'Decimals'], ['frac', 'Fractions']], style.fractions ? 'frac' : 'dec')) : ''}</div>
-    <h2>Sizes</h2><div class="card">${S.d.panels.map((p, i) => { const t = many ? `Panel ${M.letter(i)}: source` : 'Source'; return field(`${t} board length`, len(`d.panels.${i}.length`, sourceLength(i), 'source board length'), i ? '' : fixed ? 'Follows the number of rows until you change it' : 'Sets how many rows you get') + field(`${t} board thickness`, len(`d.panels.${i}.thick`, p.thick, 'source board thickness')); }).join('')}
+    <h2>Sizes</h2><div class="card">${S.d.panels.map((p, i) => { const t = many ? `Panel ${M.letter(i)}: source` : 'Source'; return field(`${t} board length`, len(`d.panels.${i}.length`, sourceLength(i), 'source board length'), i ? '' : fixed ? 'Follows the number of rows until you change it' : 'Sets how many rows you get') + field(`${t} board thickness`, len(`d.panels.${i}.thick`, p.thick, 'source board thickness')) + field(many ? `Panel ${M.letter(i)}: width` : 'Board width', len(`fit.${i}`, panelWidth(p), 'board width', false), i ? '' : 'Scales every strip'); }).join('')}
       ${row('thick', 'End-grain board thickness')}${row('kerf', 'Blade kerf')}</div>
     <h2>What you get</h2>${facts(c)}${s.flatten || s.endTrim ? `<p class="note">Counts ${l(s.flatten)} extra on each slice for flattening and ${l(s.endTrim)} for squaring the ends. Change these under Shop allowances.</p>` : ''}
     <h2>Finish</h2><div class="card">${row('corner', 'Corner radius')}</div>
@@ -298,14 +309,14 @@ function importView() {
 }
 /** What was found in the photo, to check and correct. A strip is the same in every slice of its panel, so changing one changes them all. */
 function foundView(woods, sizes) {
-  const m = S.imp, q = m.found, h = 100 * m.length / m.width, real = P.settlePanels(q).panels.length, all = q.rows.reduce((t, r) => t + q.panels[r.p].thick, 0);
+  const m = S.imp, q = m.found, h = 100 * m.length / m.width, set = P.settlePanels(q), real = set.panels.length, moved = set.rows.some(r => r.s), all = q.rows.reduce((t, r) => t + q.panels[r.p].thick, 0);
   let y = 0, out = '';
   for (const r of q.rows) {
     const p = q.panels[r.p], t = p.thick / all * h; let x = 0;
     p.strips.forEach((s, k) => { const w = s.w * 100; out += `<rect x="${r.t ? 100 - x - w : x}" y="${y}" width="${w}" height="${t}" fill="${wood(q.palette[s.c].wood).color}" data-c="${r.p}:${k}"/>`; x += w; });
     y += t;
   }
-  return `<h2>${q.rows.length} rows from ${real} panel${real > 1 ? 's' : ''}</h2><p class="note">Pick a wood, then tap a strip to change it. If a wood has the wrong name, pick it and tap Change wood. Two shades of one wood, or sapwood? Give both the same name.</p>${woods}
+  return `<h2>${q.rows.length} rows from ${real} panel${real > 1 ? 's' : ''}${moved ? ', shifted' : ''}</h2>${moved ? '<p class="note">Some rows are slid sideways, with the overhang cut off. Change how far in Rows after.</p>' : ''}<p class="note">Pick a wood, then tap a strip to change it. If a wood has the wrong name, pick it and tap Change wood. Two shades of one wood, or sapwood? Give both the same name.</p>${woods}
     <svg id="paint" viewBox="0 0 100 ${h}" style="aspect-ratio:100/${h}">${out}</svg>
     <div class="card">${field('Different woods', num('imp.k', m.k, 'woods'), 'Finds the cuts again')}</div>${sizes}
     <button class="wide" data-act="turnPhoto">${ic('turn')}Rows run the other way</button><button class="wide main" data-act="useGrid">Make the cut list</button>`;
@@ -503,9 +514,10 @@ const act = {
   numbers(k) { style.fractions = prefs.fractions = k === 'frac'; store.set('prefs', prefs); render(); },
   units(k) { commit(d => { d.units = k; }); },
   nudge(arg) {
-    const [path, by] = arg.split('|'), s = stepOf(U()), v = read(path), signed = path.endsWith('.s');
+    const [path, by] = arg.split('|'), s = stepOf(U()), v = path === 'shift.s' ? stagger(S.d) : read(path), signed = path.endsWith('.s');
     // Go to the next clean mark on the ruler, not just "plus 1/8".
     const next = +by > 0 ? Math.floor(v / s + 1 + 1e-6) * s : Math.ceil(v / s - 1 - 1e-6) * s;
+    if (path === 'shift.s') return shiftRows(next);
     write(path, signed ? next : Math.max(/settings/.test(path) ? 0 : s, next));
   },
   count(arg) { const [path, by] = arg.split('|'); write(path, Math.max(/angle/.test(path) ? -75 : /waste/.test(path) ? 0 : 1, read(path) + +by)); },
@@ -628,8 +640,8 @@ document.addEventListener('change', e => {
   if (s.len) {
     const v = parseLen(t.value, U()), signed = s.len.endsWith('.s'), zero = /settings/.test(s.len);
     if (v === null || (!signed && (zero ? v < 0 : v <= 0))) { toast(`Try ${U() === 'mm' ? '38' : '1 1/2 or 1.5'}`); return later(); }
-    if (s.len === 'fit') { const k = v / panelWidth(S.d.panels[S.panel]); return commit(d => strips(d).forEach(x => { x.w *= k; })); }
-    return write(s.len, v);
+    if (s.len.startsWith('fit.')) { const i = +s.len.slice(4), k = v / panelWidth(S.d.panels[i]); return commit(d => d.panels[i].strips.forEach(x => { x.w *= k; })); }
+    return s.len === 'shift.s' ? shiftRows(v) : write(s.len, v);
   }
   if (s.num) { const v = parseFloat(t.value.replace(',', '.')); if (!Number.isFinite(v)) { toast('Enter a number'); return later(); } return write(s.num, v); }
   if (s.txt) write(s.txt, t.value);

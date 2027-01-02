@@ -28,7 +28,9 @@ async function run(seed, steps) {
       await p.mouse.move(5, 5); await p.waitForTimeout(700);
       const r = await p.evaluate(async () => {
         const M = await import('/js/model.js'), { cutList } = await import('/js/cutlist.js'), G = await import('/js/geometry.js');
-        const d = JSON.parse(localStorage['cbd.board.' + JSON.parse(localStorage['cbd.current'])]).d, link = location.hash.slice(3), out = [];
+        const now = () => JSON.parse(localStorage['cbd.board.' + JSON.parse(localStorage['cbd.current'])]).d, out = [];
+        for (let i = 0; i < 20 && await M.encode(now()) !== location.hash.slice(3); i++) await new Promise(r => setTimeout(r, 100));      // the link follows a moment after the board, later on a busy computer
+        const d = now(), link = location.hash.slice(3);
         if (JSON.stringify(M.normalize(d)) !== JSON.stringify(d)) out.push('saved board is not clean');
         if (await M.encode(d) !== link) out.push('address bar is not the saved board');
         const back = await M.decode(link); for (const k of ['panels', 'seq', 'count', 'settings', 'name', 'mode', 'size', 'units']) if (JSON.stringify(back[k]) !== JSON.stringify(d[k])) out.push('link lost ' + k);
