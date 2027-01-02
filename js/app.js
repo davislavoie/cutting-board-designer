@@ -258,7 +258,7 @@ const stockList = () => `${S.stock.map((s, i) => `<div class="card stock"><div c
 // ---- import ----
 function newImport() {
   const ids = S.gen.woods.filter(id => S.d.woods.some(w => w.id === id)), palette = (ids.length > 1 ? ids : S.d.woods.slice(0, 3).map(w => w.id)).map(w => ({ wood: w, color: wood(w).color }));
-  S.imp = { cols: 10, rows: 14, width: 12.5, length: 17.5, k: 2, brush: 0, palette, cells: Array(140).fill(0), oc: 10, or: 14, photo: null, corners: null, found: null, way: null, sized: false };
+  S.imp = { cols: 10, rows: 14, width: 12.5, length: 17.5, k: 2, brush: 0, palette, cells: Array(140).fill(0), oc: 10, or: 14, photo: null, corners: null, found: null, way: null, sized: false, room: false };
 }
 function resizeGrid() {
   const m = S.imp, lim = (v, hi) => Math.max(1, Math.min(hi, Math.round(v) || 1)), woods = m.found?.palette.length;
@@ -275,7 +275,8 @@ function importView() {
   const top = `<div class="card">${field('Paste a link', `<input class="text" data-link data-k="link" placeholder="This app or CBDJS" aria-label="Link to a board">`)}
       <div class="acts"><button data-act="pickFile">${ic('folder')}Open a file</button><button data-act="pickPhoto">${ic('image')}${m.photo ? 'Another photo' : 'Use a photo'}</button></div></div>`;
   if (m.photo) return `${top}<h2>Line up the photo</h2><p class="note">Drag the corners to the corners of the board. Works for boards with straight cuts, in strips and rows of any size.</p>
-    <div class="photo" style="aspect-ratio:${m.photo.w}/${m.photo.h}"><img src="${m.photo.url}" alt="Your photo">${cornersSvg()}</div>
+    <div class="photo" style="aspect-ratio:${m.photo.w}/${m.photo.h}">${cornersSvg()}</div>
+    ${m.found ? '' : `<button class="wide" data-act="photoRoom" aria-pressed="${m.room}">${m.room ? 'Show the photo full size' : 'A corner is outside the photo'}</button>`}
     ${m.found ? foundView(woods, sizes) : '<button class="wide main" data-act="readPhoto">Find the cuts</button>'}<button class="wide quiet" data-act="noPhoto">Draw it by hand instead</button>`;
   return `${top}<h2>Draw a board</h2><p class="note">Set the number of blocks and paint them. Works for boards made of straight blocks, not angled ones.</p>
     <div class="card">${field('Blocks across', num('imp.cols', m.cols, 'blocks across'))}${field('Rows', num('imp.rows', m.rows, 'rows'))}</div>${woods}
@@ -291,7 +292,7 @@ function foundView(woods, sizes) {
     p.strips.forEach((s, k) => { const w = s.w * 100; out += `<rect x="${r.t ? 100 - x - w : x}" y="${y}" width="${w}" height="${t}" fill="${wood(q.palette[s.c].wood).color}" data-c="${r.p}:${k}"/>`; x += w; });
     y += t;
   }
-  return `<h2>${q.rows.length} rows from ${real} panel${real > 1 ? 's' : ''}</h2><p class="note">Pick a wood, then tap a strip to change it. If a wood has the wrong name, pick it and tap Change wood. Two shades of one wood? Give both the same name.</p>${woods}
+  return `<h2>${q.rows.length} rows from ${real} panel${real > 1 ? 's' : ''}</h2><p class="note">Pick a wood, then tap a strip to change it. If a wood has the wrong name, pick it and tap Change wood. Two shades of one wood, or sapwood? Give both the same name.</p>${woods}
     <svg id="paint" viewBox="0 0 100 ${h}" style="aspect-ratio:100/${h}">${out}</svg>
     <div class="card">${field('Different woods', num('imp.k', m.k, 'woods'), 'Finds the cuts again')}</div>${sizes}
     <button class="wide" data-act="turnPhoto">${ic('turn')}Rows run the other way</button><button class="wide main" data-act="useGrid">Make the cut list</button>`;
@@ -314,14 +315,22 @@ function gridPath() {
   }
   return path;
 }
+const room = () => (S.imp.room ? 0.35 : 0);
+/** Where a point on the screen is in the photo, and how many photo pixels one screen pixel is. */
+function onPhoto(e) {
+  const b = $('#corners').getBoundingClientRect(), { w, h } = S.imp.photo, k = w * (1 + 2 * room()) / b.width;
+  return { b, k, x: (e.clientX - b.left) * k - room() * w, y: (e.clientY - b.top) * k - room() * h };
+}
 function cornersSvg() {
   const m = S.imp, w = m.photo.w, h = m.photo.h;
-  return `<svg id="corners" viewBox="0 0 ${w} ${h}"><path d="${gridPath()}" stroke="#ffc24d" stroke-width="${w / 300}" fill="none"/>${m.corners.map((c, i) => `<circle cx="${c[0]}" cy="${c[1]}" r="${w / 18}" data-corner="${i}"/>`).join('')}</svg>`;
+  // room: the photo drawn smaller, with space around it for corners the camera missed
+  const e = room();
+  return `<svg id="corners" role="img" aria-label="Your photo" viewBox="${-e * w} ${-e * h} ${w * (1 + 2 * e)} ${h * (1 + 2 * e)}"><image href="${m.photo.url}" width="${w}" height="${h}"/><path d="${gridPath()}" stroke="#ffc24d" stroke-width="${w / 300}" fill="none"/>${m.corners.map((c, i) => `<circle cx="${c[0]}" cy="${c[1]}" r="${w * (1 + 2 * e) / 18}" data-corner="${i}"/>`).join('')}</svg>`;
 }
 /** Moves a corner. The circle under the finger stays the same element: on a phone, replacing it ends the drag. */
 function moveCorner(i, x, y) {
   S.imp.found = null; S.imp.way = null;      // the cuts found before belong to the old corners
-  const { photo: { w, h }, corners } = S.imp, lim = (v, hi) => Math.max(0, Math.min(hi, v)), c = corners[i] = [lim(x, w), lim(y, h)];
+  const { photo: { w, h }, corners } = S.imp, lim = (v, hi) => Math.max(-room() * hi, Math.min(hi * (1 + room()), v)), c = corners[i] = [lim(x, w), lim(y, h)];
   const el = $(`[data-corner="${i}"]`), d = gridPath(); el.setAttribute('cx', c[0]); el.setAttribute('cy', c[1]); $('#corners path').setAttribute('d', d);
   // A magnifier above the finger, which covers the very spot being aimed at.
   let z = $('#loupe');
@@ -330,7 +339,7 @@ function moveCorner(i, x, y) {
     z.innerHTML = `<svg><rect width="${w}" height="${h}" fill="#888"/><image href="${S.imp.photo.url}" width="${w}" height="${h}"/><path fill="none" stroke="#ffc24d"/></svg>`;
     document.body.append(z);
   }
-  const b = $('#corners').getBoundingClientRect(), k = w / b.width, size = 132, half = size / 2 / 2.5 * k, px = b.left + c[0] / k, py = b.top + c[1] / k, svg = z.firstChild, p = svg.lastChild;
+  const { b, k } = onPhoto({ clientX: 0, clientY: 0 }), size = 132, half = size / 2 / 2.5 * k, px = b.left + (c[0] + room() * w) / k, py = b.top + (c[1] + room() * h) / k, svg = z.firstChild, p = svg.lastChild;
   svg.setAttribute('viewBox', `${c[0] - half} ${c[1] - half} ${2 * half} ${2 * half}`); p.setAttribute('d', d); p.setAttribute('stroke-width', k * 0.6);
   z.style.left = Math.max(8, Math.min(innerWidth - size - 8, px - size / 2)) + 'px'; z.style.top = (py - size - 44 < 8 ? py + 44 : py - size - 44) + 'px';
 }
@@ -340,7 +349,7 @@ async function loadPhoto(file) {
   const k = Math.min(1, 1400 / Math.max(img.naturalWidth, img.naturalHeight)), w = Math.round(img.naturalWidth * k), h = Math.round(img.naturalHeight * k), cv = document.createElement('canvas');
   cv.width = w; cv.height = h; const x = cv.getContext('2d', { willReadFrequently: true }); x.drawImage(img, 0, 0, w, h);
   if (S.imp.photo) URL.revokeObjectURL(S.imp.photo.url);
-  Object.assign(S.imp, { found: null, way: null }); S.imp.photo = { url, w, h, data: x.getImageData(0, 0, w, h).data };
+  Object.assign(S.imp, { found: null, way: null, room: false }); S.imp.photo = { url, w, h, data: x.getImageData(0, 0, w, h).data };
   S.imp.corners = [[0.12, 0.12], [0.88, 0.12], [0.88, 0.88], [0.12, 0.88]].map(([a, b]) => [a * w, b * h]);
   render(); $('.photo')?.scrollIntoView({ block: 'center' }); toast('Now drag the corners onto the board');
 }
@@ -501,6 +510,11 @@ const act = {
   brushWood() { const p = S.imp.palette[S.imp.brush]; pickWood(id => { p.wood = id; render(); }, p.wood); },
   addBrush() { if (S.imp.palette.length < 12) pickWood(id => { S.imp.palette.push({ wood: id, color: wood(id).color }); S.imp.brush = S.imp.palette.length - 1; render(); }); },
   turnPhoto() { const m = S.imp; m.way = m.found.way ? 0 : 1; findCuts(m.k); render(); },
+  photoRoom() {
+    const m = S.imp; m.room = !m.room;
+    if (!m.room) m.corners = m.corners.map(([x, y]) => [Math.max(0, Math.min(m.photo.w, x)), Math.max(0, Math.min(m.photo.h, y))]);
+    render();
+  },
   readPhoto() { findCuts(); render(); $('#paint').scrollIntoView({ block: 'center' }); },
   noPhoto() { URL.revokeObjectURL(S.imp.photo.url); const { width, length } = S.imp; newImport(); Object.assign(S.imp, { width, length }); render(); },
   useGrid() {
@@ -620,8 +634,8 @@ document.addEventListener('pointerdown', e => {
   if (e.target.closest('#paint')) { e.preventDefault(); drag = { kind: 'paint' }; return paint(e); }
   if (e.target.dataset?.corner) {
     // Keep the distance between the finger and the corner, so it doesn't jump when touched.
-    const i = +e.target.dataset.corner, b = $('#corners').getBoundingClientRect(), k = S.imp.photo.w / b.width, [x, y] = S.imp.corners[i];
-    e.preventDefault(); drag = { kind: 'corner', i, k, id: e.pointerId, dx: x - (e.clientX - b.left) * k, dy: y - (e.clientY - b.top) * k }; moveCorner(i, x, y);
+    const i = +e.target.dataset.corner, at = onPhoto(e), [x, y] = S.imp.corners[i];
+    e.preventDefault(); drag = { kind: 'corner', i, id: e.pointerId, dx: x - at.x, dy: y - at.y }; moveCorner(i, x, y);
   }
 });
 // Without this an iPhone starts selecting text when a finger rests on a corner or a block.
@@ -636,7 +650,7 @@ function paint(e) {
 document.addEventListener('pointermove', e => {
   if (!drag) return;
   if (drag.kind === 'paint') return paint(e);
-  if (drag.kind === 'corner' && e.pointerId === drag.id) { const b = $('#corners')?.getBoundingClientRect(); if (b) moveCorner(drag.i, (e.clientX - b.left) * drag.k + drag.dx, (e.clientY - b.top) * drag.k + drag.dy); }
+  if (drag.kind === 'corner' && e.pointerId === drag.id) { if ($('#corners')) { const at = onPhoto(e); moveCorner(drag.i, at.x + drag.dx, at.y + drag.dy); } }
 });
 const drop = () => { const moved = drag?.kind === 'corner' || (drag && S.imp?.found); drag = null; $('#loupe')?.remove(); if (moved) later(); };
 document.addEventListener('pointerup', drop); document.addEventListener('pointercancel', drop);
