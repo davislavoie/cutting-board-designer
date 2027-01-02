@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { boardSvg, edgeSvg } from '../js/render.js';
 import { parseLen, fmtNum, style } from '../js/units.js';
-import { symmetric, symmetricRows, newDesign, normalize, strip, row, encode, decode, fromCbdjs, removePanel, SETTINGS } from '../js/model.js';
+import { newDesign, normalize, strip, row, encode, decode, fromCbdjs, removePanel, SETTINGS } from '../js/model.js';
 import { layout, facePolys, area, slicesFrom, lengthFor, grooves } from '../js/geometry.js';
 import { cutList, packStock, sizes } from '../js/cutlist.js';
 import { target, offset } from '../js/drag.js';
@@ -186,15 +186,6 @@ test('photo: two shades given the same wood become one strip and one panel', () 
 });
 test('segment: cuts where the signal steps', () => assert.deepEqual(segment(Float32Array.from({ length: 60 }, (_, i) => (i < 20 ? 0 : i < 27 ? 50 : 10)), 60, 1, 100, 3), [0, 20, 27, 60]));
 
-test('symmetric: mirrors strips and rows, and keeps the size', () => {
-  const a = [strip('maple', 1, 30), strip('walnut', 2, -20), strip('cherry', 3), strip('maple', 0.5, 10), strip('walnut', 1.5)], s = symmetric(a);
-  near(s.reduce((t, x) => t + x.w, 0), 8); assert.deepEqual(s.map(x => [x.wood, x.w]), [...s].reverse().map(x => [x.wood, x.w]));
-  assert.deepEqual(s.map(x => x.angle), [30, -20, 20, -30, 0]); assert.deepEqual(symmetric(s), s);
-  const d = newDesign({ panels: [{ thick: 1, strips: s }, { thick: 2, strips: [strip('maple', 8)] }], seq: [row(0), row(1, true), row(0, true), row(1), row(1)], mode: 'custom' });
-  d.seq = symmetricRows(d.panels, layout(d).rows); assert.deepEqual(d.seq.map(r => r.p), [0, 1, 0, 1, 0]); covers(d);
-  const L = layout(d), polys = facePolys(d, L), inside = (pts, x, y) => pts.reduce((c, [a, b], i) => { const [e, f] = pts[(i + 1) % pts.length]; return (b > y) !== (f > y) && x < (e - a) * (y - b) / (f - b) + a ? !c : c; }, false), at = (x, y) => polys.find(q => inside(q.pts, x, y))?.wood;
-  for (let y = 0.13; y < 1; y += 0.21) for (let x = 0.07; x < 8; x += 0.31) { assert.equal(at(x, y), at(x, L.h - y)); assert.equal(at(x, y), at(8 - x, y)); }
-});
 
 test('links: round trip, private prices, hostile input', async () => {
   const d = newDesign({ name: 'Mom’s <board>' }); d.woods[0].price = 9;

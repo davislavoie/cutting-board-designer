@@ -30,8 +30,7 @@ for(const [n,o] of [['phone',phone],['desk',desk]]){
   await p.waitForTimeout(450);
   ok(await p.locator('#strips li:nth-child(3) input').inputValue()===before,n+' drag'); ok(await p.locator('.sorting').count()===0,n+' settled');
   await p.click('#strips li:nth-child(2) [data-act=strip]'); await p.waitForTimeout(60); await p.click('[data-act=moveStrip][data-arg="1"]'); ok(await p.locator('#strips li:nth-child(3).on').count()===1,n+' down button'); await p.waitForTimeout(350); await p.click('#strips li.on [data-act=strip]');
-  await tab(p,'rows'); for(const x of ['alt','altturn','block','flip','both','brick','random','turn']){await p.click(`[data-act=preset][data-arg=${x}]`);}
-  await p.click('[data-act=preset][data-arg=altturn]'); await p.click('[data-act=mode][data-arg=custom]'); await p.click('.rows li:nth-child(2) [data-act=flip]');
+  await tab(p,'rows'); await p.click('[data-act=addRow]'); await p.click('.rows li:nth-child(1) [data-act=turn]'); await p.click('[data-act=mode][data-arg=custom]'); await p.click('.rows li:nth-child(2) [data-act=flip]');
   await p.waitForTimeout(80); {const bb=await p.locator('#view svg').boundingBox(); await p.mouse.click(bb.x+bb.width/2,bb.y+bb.height*.3);} await p.waitForTimeout(80); ok(await p.locator('.rows li.on').count()===1,n+' tap row');
   await p.click('[data-act=size][data-arg=length]'); await p.click('[data-act=size][data-arg=count]');
   await tab(p,'board'); {const L='[data-len="d.panels.0.length"]',was=await p.inputValue(L); ok(+was>10,n+' source length shown '+was); await p.fill(L,'20.35'); await p.keyboard.press('Enter'); await p.waitForTimeout(80); ok(await p.inputValue(L)==='20.35',n+' decimal kept '+await p.inputValue(L)); ok(/edge-grain board length\s+20\.35/i.test(await p.locator('.facts').innerText()),n+' facts');

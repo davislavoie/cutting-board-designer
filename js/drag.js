@@ -1,7 +1,7 @@
 // Reordering a list by dragging, following Apple's guidelines: the item sticks to the finger and turns see-through,
 // its neighbors slide out of the way, the list scrolls near its edges, and a canceled drag slides back.
 const EDGE = 64, START = 3, SETTLE = 280;
-const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+export const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 let now = null;
 
 /** Settling redraws the list under a press that has just begun, and the browser then forgets the click. Give it back. */

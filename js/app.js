@@ -6,7 +6,7 @@ import { layout, panelWidth, lengthFor } from './geometry.js';
 import { cutList, packStock, rowName, sizes } from './cutlist.js';
 import { boardSvg, edgeSvg, panelSvg, rowSvg, stockSvg, esc } from './render.js';
 import { parseLen, fmtNum, fmtLen, stepOf, style } from './units.js';
-import { dragList, dragging, settle, slideSwap } from './drag.js';
+import { calm, dragList, dragging, settle, slideSwap } from './drag.js';
 import { printHtml, bevel } from './print.js';
 
 const $ = s => document.querySelector(s);
@@ -189,33 +189,31 @@ const view = {
       return `<li class="${on ? 'on' : ''}" data-i="${k}"><div class="line">
         <button class="grip" data-drag="${k}" aria-label="Drag to move strip ${k + 1}">${ic('grip')}</button>
         <button class="wood" data-act="pickWood" data-arg="${k}">${swatch(w)}<span>${esc(w.name)}${s.angle || s.sap ? `<small>${[s.angle && s.angle + '°', s.sap && 'sapwood'].filter(Boolean).join(', ')}</small>` : ''}</span></button>
-        ${len(path + '.w', s.w, 'width')}${btn('strip', on ? 'up' : 'down', 'More for strip ' + (k + 1), k)}</div>
+        ${len(path + '.w', s.w, 'width')}${btn('strip', 'down', 'More for strip ' + (k + 1), k)}${p.strips.length > 1 ? btn('delStrip', 'trash', 'Delete strip ' + (k + 1), k) : ''}</div>
         ${on ? `<div class="more">
           ${last ? '<p class="note">The outside edge of a panel stays square.</p>' : field('Edge angle', `<span class="slide"><input type="range" min="-45" max="45" step="5" data-num="${path}.angle" value="${s.angle}" aria-label="Edge angle">${num(path + '.angle', s.angle, 'angle', 5)}</span>`)}
-          <div class="acts"><button data-act="moveStrip" data-arg="-1">${ic('up')}Up</button><button data-act="moveStrip" data-arg="1">${ic('down')}Down</button><button data-act="copyStrip">${ic('copy')}Copy</button><button data-act="delStrip" ${p.strips.length < 2 ? 'disabled' : ''}>${ic('trash')}Delete</button></div>
+          <div class="acts"><button data-act="moveStrip" data-arg="-1">${ic('up')}Up</button><button data-act="moveStrip" data-arg="1">${ic('down')}Down</button><button data-act="copyStrip">${ic('copy')}Copy</button></div>
         </div>` : ''}</li>`;
     }).join('')}</ol>
     <button class="wide" data-act="addStrip">${ic('plus')}Add strip</button>
-    <div class="chips tools">${[['symmetric', 'Symmetric'], ['mirror', 'Mirror'], ['double', 'Repeat'], ['reverse', 'Reverse'], ['shuffle', 'Shuffle'], ['even', 'Same widths'], ['swap', 'Swap woods']].map(([k, t]) => `<button class="chip-btn" data-act="panelTool" data-arg="${k}">${t}</button>`).join('')}</div>
+    <div class="chips tools">${[['reverse', 'Reverse'], ['shuffle', 'Shuffle'], ['even', 'Same widths'], ['swap', 'Swap woods']].map(([k, t]) => `<button class="chip-btn" data-act="panelTool" data-arg="${k}">${t}</button>`).join('')}</div>
     <button class="wide quiet" data-act="woods">Wood colors and prices</button>`;
   },
 
   rows() {
     const d = S.d, n = d.panels.length, custom = d.mode === 'custom', L = layout(d);
-    const presets = [['same', 'Plain'], ['turn', 'Turn every other'], ['flip', 'Flip every other'], ['both', 'Turn, flip, both'], ...(n > 1 ? [['alt', 'Alternate panels'], ['altturn', 'Alternate, then turned'], ['block', 'Two of each']] : []), ['brick', 'Shift every other'], ['symmetric', 'Symmetric'], ['random', 'Random order']];
     return `
     <div class="card">${field('Size the board by', seg('size', [['count', 'Rows'], ['length', 'Wood length']], d.size))}
       ${d.size === 'count' ? (custom ? '' : field('Rows', num('d.count', d.count, 'rows'))) : d.panels.map((p, i) => field(`${n > 1 ? `Panel ${M.letter(i)} w` : 'W'}ood length`, len(`d.panels.${i}.length`, p.length, 'wood length'))).join('')}</div>
     <div class="card">${field('Shift every other row', len('shift.s', stagger(d), 'shift'), L.trimmed > 0.01 ? `Overhang cut off: ${l(L.trimmed)}, leaving ${l(L.w)} wide` : 'Slides it sideways. The overhang is cut off')}</div>
-    <h2>Quick patterns</h2><div class="chips">${presets.map(([k, t]) => `<button class="chip-btn" data-act="preset" data-arg="${k}">${t}</button>`).join('')}</div>
     <div class="head"><h2>${custom ? 'Every row' : 'Repeating pattern'}</h2>${seg('mode', [['repeat', 'Repeat'], ['custom', 'Each row']], d.mode)}</div>
     <ol class="list rows">${d.seq.map((r, k) => `<li class="${S.sel === k ? 'on' : ''}" data-i="${k}"><div class="line">
         <button class="grip" data-drag="${k}" aria-label="Drag to move row ${k + 1}">${ic('grip')}</button>
         ${n > 1 ? `<button class="letter" data-act="nextPanel" data-arg="${k}" aria-label="Row ${k + 1}, panel ${M.letter(r.p)}. Tap to change" title="Change panel">${M.letter(r.p)}</button>` : `<span class="num">${k + 1}</span>`}
         <button class="row-img" data-act="row" data-arg="${k}" aria-label="Row ${k + 1}: ${rowName(r)}">${rowSvg(d, r)}</button>
-        <button class="tog" data-act="turn" data-arg="${k}" aria-pressed="${r.t}">Turn</button><button class="tog" data-act="flip" data-arg="${k}" aria-pressed="${r.f}">Flip</button></div>
+        <button class="tog" data-act="turn" data-arg="${k}" aria-pressed="${r.t}">Turn</button><button class="tog" data-act="flip" data-arg="${k}" aria-pressed="${r.f}">Flip</button>${d.seq.length > 1 ? btn('delRow', 'trash', 'Delete row ' + (k + 1), k) : ''}</div>
         ${S.sel === k ? `<div class="more">${field('Shift sideways', len(`d.seq.${k}.s`, r.s, 'shift'), 'The sides are trimmed even after')}
-          <div class="acts"><button data-act="moveRow" data-arg="-1">${ic('up')}Up</button><button data-act="moveRow" data-arg="1">${ic('down')}Down</button><button data-act="copyRow">${ic('copy')}Copy</button><button data-act="delRow" ${d.seq.length < 2 ? 'disabled' : ''}>${ic('trash')}Delete</button></div></div>` : ''}</li>`).join('')}</ol>
+          <div class="acts"><button data-act="moveRow" data-arg="-1">${ic('up')}Up</button><button data-act="moveRow" data-arg="1">${ic('down')}Down</button><button data-act="copyRow">${ic('copy')}Copy</button></div></div>` : ''}</li>`).join('')}</ol>
     <button class="wide" data-act="addRow">${ic('plus')}Add row${custom ? '' : ' to the pattern'}</button>
     <p class="note">Turn: spin the slice half a turn, end for end. Flip: roll it over, which only shows on angled strips. Tap a row on the board to jump to it.</p>`;
   },
@@ -461,19 +459,16 @@ const act = {
   addPanel() { if (S.d.panels.length >= 26) return toast('26 panels is the most.'); commit(d => { const p = M.clone(d.panels[S.panel]); const ids = [...new Set(p.strips.map(s => s.wood))]; if (ids.length > 1) p.strips.forEach(s => { s.wood = ids[(ids.indexOf(s.wood) + 1) % ids.length]; }); d.panels.push(p); if (d.mode === 'repeat') d.seq.push(M.row(d.panels.length - 1)); }); S.panel = S.d.panels.length - 1; S.open = -1; toast(`Panel ${M.letter(S.panel)} added, with the woods swapped. Set its order in Rows.`); },
   copyPanel() { commit(d => { d.panels.push(M.clone(d.panels[S.panel])); }); S.panel = S.d.panels.length - 1; toast(`Copied to panel ${M.letter(S.panel)}. Add it in Rows.`); },
   delPanel() { commit(d => M.removePanel(d, S.panel)); toast('Panel deleted', ['Undo', 'undo']); },
-  strip(k) { S.open = S.open === +k ? -1 : +k; render(); },
+  strip(k) { unfold(() => { S.open = S.open === +k ? -1 : +k; }); },
   pickWood(k) { pickWood(id => commit(d => { Object.assign(strips(d)[k], { wood: id, sap: '' }); }), strips(S.d)[k].wood); },
   picked(id) { close(); picked(id); },
   moveStrip(by) { const to = S.open + +by; if (to < 0 || to >= strips(S.d).length) return; const from = S.open; commit(d => move(strips(d), from, to)); S.open = to; render(); slideSwap($('#panel .list'), from, to); },
   copyStrip() { commit(d => strips(d).splice(S.open + 1, 0, M.clone(strips(d)[S.open]))); S.open++; },
-  delStrip() { commit(d => strips(d).splice(S.open, 1)); S.open = -1; },
+  delStrip(k) { if (strips(S.d).length < 2) return; commit(d => strips(d).splice(k, 1)); S.open = afterDelete(S.open, +k); },
   addStrip() { commit(d => { const a = strips(d), z = a.at(-1); a.push(M.strip((a.at(-2) || z).wood, (a.at(-2) || z).w)); }); },
   panelTool(k) {
     commit(d => {
       const p = d.panels[S.panel], a = p.strips;
-      if (k === 'mirror') p.strips = [...a, ...M.clone(M.mirrored(a))];
-      if (k === 'symmetric') p.strips = M.symmetric(a);
-      if (k === 'double') p.strips = [...a, ...M.clone(a)];
       if (k === 'reverse') p.strips = M.mirrored(a);
       if (k === 'shuffle') { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } if (a.some(s => s.angle)) a.forEach(s => { s.angle = 0; }); }
       if (k === 'even') { const w = panelWidth(p) / a.length; a.forEach(s => { s.w = w; }); }
@@ -483,28 +478,13 @@ const act = {
   },
   size(k) { commit(d => { if (k === 'length') sizeByLength(d); else { d.count = layout(d).rows.length || 1; d.size = k; } }); },
   mode(k) { if (k === S.d.mode) return; commit(d => { if (k === 'custom') { d.seq = layout(d).rows.map(({ p, t, f, s }) => M.row(p, t, f, s)); d.size = 'count'; } else { d.count = d.seq.length; d.seq = C.shortest(d.seq) || d.seq; } d.mode = k; }); S.sel = -1; },
-  preset(k) {
-    if (k === 'symmetric') { commit(d => { d.seq = M.symmetricRows(d.panels, layout(d).rows); d.mode = 'custom'; d.size = 'count'; }); S.sel = -1; return; }
-    const n = S.d.panels.length, r = M.row, each = fn => Array.from({ length: n }, (_, i) => fn(i));
-    commit(d => {
-      const count = layout(d).rows.length || d.count;
-      // These change how rows are turned and keep the order of the panels, repeating it until the pattern comes out even.
-      const order = d.seq.map(x => r(x.p)), base = C.shortest(order) || order;
-      const over = (n, fn) => { let a = base; while (a.length % n && a.length * 2 <= M.MAX.rows) a = [...a, ...base]; return a.map((x, i) => fn(x.p, i % n)); };
-      const seq = { same: () => base, turn: () => over(2, (p, i) => r(p, i === 1)), flip: () => over(2, (p, i) => r(p, false, i === 1)), both: () => over(4, (p, i) => r(p, i % 2 === 1, i > 1)),
-        alt: () => each(i => r(i)), altturn: () => [...each(i => r(i)), ...each(i => r(i, true))], block: () => each(i => [r(i), r(i, true)]).flat(),
-        brick: () => { const w = d.panels[base[0].p].strips[0].w; return over(2, (p, i) => r(p, false, false, i ? w / 2 : 0)); }, random: () => Array.from({ length: count }, () => r(Math.floor(Math.random() * n), Math.random() < 0.5, Math.random() < 0.5)) }[k]();
-      if (d.size === 'count') d.count = count;
-      d.mode = k === 'random' ? 'custom' : 'repeat'; if (k === 'random') d.size = 'count'; d.seq = seq;
-    }); S.sel = -1;
-  },
-  row(k) { S.sel = S.sel === +k ? -1 : +k; render(); },
+  row(k) { unfold(() => { S.sel = S.sel === +k ? -1 : +k; }); },
   nextPanel(k) { commit(d => { d.seq[k].p = (d.seq[k].p + 1) % d.panels.length; }); },
   turn(k) { commit(d => { d.seq[k].t = !d.seq[k].t; }); }, flip(k) { commit(d => { d.seq[k].f = !d.seq[k].f; }); },
   addRow() { if (S.d.seq.length >= M.MAX.rows) return; commit(d => d.seq.push({ ...d.seq.at(-1) })); },
   moveRow(by) { const to = S.sel + +by; if (to < 0 || to >= S.d.seq.length) return; const from = S.sel; commit(d => move(d.seq, from, to)); S.sel = to; render(); slideSwap($('#panel .list'), from, to); },
   copyRow() { if (S.d.seq.length >= M.MAX.rows) return; commit(d => d.seq.splice(S.sel + 1, 0, { ...d.seq[S.sel] })); S.sel++; },
-  delRow() { commit(d => d.seq.splice(S.sel, 1)); S.sel = -1; },
+  delRow(k) { if (S.d.seq.length < 2) return; commit(d => d.seq.splice(k, 1)); S.sel = afterDelete(S.sel, +k); },
   juice() { const was = S.d.settings.groove; if (was) S.juice = was; commit(d => { d.settings.groove = was ? 0 : S.juice || 0.5; }); },
   handles(k) { commit(d => { const s = d.settings; s.handle = k === 'on' ? s.handle || 4 : 0; if (k === 'on') s.handleHeight = Math.min(s.handleHeight, Math.max(0.25, s.thick - 0.5)); }); },
   handleSide(k) { commit(d => { d.settings.handleSide = +k; }); },
@@ -617,6 +597,23 @@ function render() {
   $('#side').innerHTML = `${warnings(c)}<h2>Strips to cut</h2><div class="card table"><table><tbody>${c.groups.slice(0, 14).map(g => `<tr><td>${g.qty}</td><td>${swatch(wood(g.wood))}${esc(wood(g.wood).name)}</td><td>${f(g.rip)} x ${l(g.length)}</td></tr>`).join('')}${c.groups.length > 14 ? `<tr><td></td><td>${c.groups.length - 14} more sizes</td><td></td></tr>` : ''}</tbody></table></div>${lumber(c)}<button class="wide main" data-act="print">${ic('print')}Print or PDF</button>`;
   if (k) document.querySelector(`[data-k="${CSS.escape(k)}"]`)?.focus({ preventScroll: true });
 }
+
+/** Opens or closes the extra settings of a list item smoothly. The one that closes is kept for as long as that takes. */
+function unfold(change) {
+  const old = $('#panel .more:not([inert])'), at = old?.parentNode.dataset.i, from = old?.offsetHeight;
+  change(); render();
+  if (calm()) return;
+  const now = $('#panel .more'), grow = (el, a, b) => {
+    el.style.overflow = 'hidden';
+    const shut = { height: 0, paddingBottom: 0, opacity: 0 }, size = h => (h ? { height: h + 'px', opacity: 1 } : shut), run = el.animate([size(a), size(b)], { duration: 300, easing: 'cubic-bezier(.22, 1, .36, 1)' });
+    const arrow = el.parentNode.querySelector('[data-act=strip] .ic'); arrow?.animate([{ rotate: a ? '180deg' : '0deg' }, { rotate: a ? '0deg' : '180deg' }], { duration: 300, easing: 'cubic-bezier(.22, 1, .36, 1)' });
+    run.onfinish = () => { el.style.overflow = ''; if (!b) el.remove(); };
+  };
+  if (now) grow(now, 0, now.offsetHeight);
+  if (old && now?.parentNode.dataset.i !== at) { old.inert = true; $(`#panel .list li[data-i="${at}"]`)?.append(old); grow(old, from, 0); }
+}
+/** Which item is open after item k is gone. */
+const afterDelete = (open, k) => (open === k ? -1 : open > k ? open - 1 : open);
 
 // ---- events ----
 document.addEventListener('click', e => {
