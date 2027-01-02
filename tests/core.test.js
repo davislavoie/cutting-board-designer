@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { boardSvg, edgeSvg } from '../js/render.js';
 import { parseLen, fmtNum, style } from '../js/units.js';
 import { symmetric, symmetricRows, newDesign, normalize, strip, row, encode, decode, fromCbdjs, removePanel, SETTINGS } from '../js/model.js';
 import { layout, facePolys, area, slicesFrom, lengthFor, grooves } from '../js/geometry.js';
@@ -131,6 +132,13 @@ const RGB = { maple: [230, 201, 154], walnut: [91, 58, 41], cherry: [166, 93, 56
 test('ideas: the same ones come back whichever board is open, so hearts stay on', () => {
   const o = { style: 'any', width: 12, length: 18, woods: ['maple', 'walnut', 'cherry'], lock: {} };
   for (let i = 1; i < 30; i++) { const a = gallery(newDesign(), o, i * 99991); assert.deepEqual(gallery(a[4], o, i * 99991).map(pattern), a.map(pattern)); }
+});
+test('3D: every corner radius draws, with round corners on the face and the sides', () => {
+  for (const d of [...classics(newDesign()), newDesign()]) for (const rotate of [false, true]) {
+    const walls = [0, 0.375, 2, 4].map(corner => { const x = normalize({ ...d, settings: { ...d.settings, corner, handle: 4, groove: 0.5 } }); return [boardSvg(x, { three: true, rotate }), edgeSvg(x, 0, 24, { three: true, rotate })].map(t => { assert.doesNotMatch(t, /NaN|undefined|Infinity/); return t; }); });
+    assert.match(walls[0][0], /rx="0"/); assert.match(walls[1][0], /rx="0.375"/); assert.match(walls[1][1], /rx="0.375"/);
+    for (const k of [0, 1]) assert.ok(walls[2][k].split('<polygon').length > walls[0][k].split('<polygon').length + 10);
+  }
 });
 test('sizes: the example Davis gave, and decimals stay as typed', () => {
   const d = newDesign({ size: 'length', panels: [{ thick: 1.2, length: 20, strips: [strip('maple', 1.25), strip('cherry', 4.75)] }], settings: { ...SETTINGS, thick: 1.5, kerf: 0.125, flatten: 0, endTrim: 0 } });
