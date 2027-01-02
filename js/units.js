@@ -15,9 +15,13 @@ export function parseLen(text, units = 'in') {
   return unit === 'mm' ? v / 25.4 : unit === 'cm' ? v / 2.54 : v;
 }
 
+/** How inches are written: as decimals, exactly as typed, or as fractions. */
+export const style = { fractions: true };
+
 /** Inches to text without a unit: "1 1/2", or "38" in mm. Fractions go to the nearest 1/32, with a non-breaking space. */
 export function fmtNum(v, units = 'in') {
-  if (units === 'mm') return String(+(v * 25.4).toFixed(1));
+  if (units === 'mm') return String(+(v * 25.4).toFixed(2));
+  if (!style.fractions) return String(+v.toFixed(4) || 0);
   const neg = v < 0;
   let n = Math.round(Math.abs(v) * 32), d = 32;
   const whole = Math.floor(n / 32);

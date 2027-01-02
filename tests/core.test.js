@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseLen, fmtNum } from '../js/units.js';
+import { parseLen, fmtNum, style } from '../js/units.js';
 import { symmetric, symmetricRows, newDesign, normalize, strip, row, encode, decode, fromCbdjs, removePanel, SETTINGS } from '../js/model.js';
 import { layout, facePolys, area, slicesFrom, lengthFor, grooves } from '../js/geometry.js';
-import { cutList, packStock, steps } from '../js/cutlist.js';
+import { cutList, packStock, steps, sizes } from '../js/cutlist.js';
 import { target, offset } from '../js/drag.js';
 import { readPhoto, photoToDesign, homography, segment } from '../js/photo.js';
 import { pattern, gallery, fromStock, gridToDesign, classics, STYLE_NAMES, vary } from '../js/create.js';
@@ -128,6 +128,19 @@ function photo(draw, light = 0) {
   return [{ data, width: W, height: H }, corners];
 }
 const RGB = { maple: [230, 201, 154], walnut: [91, 58, 41], cherry: [166, 93, 56] };
+test('ideas: the same ones come back whichever board is open, so hearts stay on', () => {
+  const o = { style: 'any', width: 12, length: 18, woods: ['maple', 'walnut', 'cherry'], lock: {} };
+  for (let i = 1; i < 30; i++) { const a = gallery(newDesign(), o, i * 99991); assert.deepEqual(gallery(a[4], o, i * 99991).map(pattern), a.map(pattern)); }
+});
+test('sizes: the example Davis gave, and decimals stay as typed', () => {
+  const d = newDesign({ size: 'length', panels: [{ thick: 1.2, length: 20, strips: [strip('maple', 1.25), strip('cherry', 4.75)] }], settings: { ...SETTINGS, thick: 1.5, kerf: 0.125, flatten: 0, endTrim: 0 } });
+  style.fractions = false;
+  try {
+    assert.deepEqual(sizes(d, cutList(d)), [['Edge-grain board length', '20"'], ['End-grain board length', '14.4"'], ['End- or edge-grain board width', '6"'], ['End-grain slices', '12'], ['Length left over', '0.625"']]);
+    for (const v of [1.2, 0.0625, 14.4, 0.03125 * 2, 1.3333, 0]) assert.equal(parseLen(fmtNum(v)), v);
+    assert.equal(fmtNum(0.1 + 0.2), '0.3'); assert.equal(fmtNum(-0.25), '-0.25');
+  } finally { style.fractions = true; }
+});
 test('photo: finds strips of any width, several panels, and the woods', () => {
   const A = [['walnut', 5.25], ['maple', 2.5], ['walnut', 0.5], ['maple', 2], ['walnut', 1.75]], B = [['maple', 10.5], ['walnut', 1.5]], C = [['walnut', 1.5], ['maple', 0.75], ['walnut', 0.5], ['maple', 0.25], ['walnut', 1.5], ['cherry', 4.5], ['walnut', 3]];
   const rows = [A, C, A, B, A, B, A, B, A, C, A], at = (p, x) => { for (const [w, n] of p) { if (x < n) return w; x -= n; } return p.at(-1)[0]; };

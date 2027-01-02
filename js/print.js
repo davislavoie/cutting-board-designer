@@ -1,6 +1,6 @@
 // The printout: everything needed at the bench, on paper.
-import { cutList, steps } from './cutlist.js';
-import { boardSvg, panelSvg, chartSvg, esc } from './render.js';
+import { cutList, sizes, steps } from './cutlist.js';
+import { boardSvg, panelSvg, glueSvg, chartSvg, esc } from './render.js';
 import { fmtNum, fmtLen } from './units.js';
 
 export const bevel = s => [s.left && `L ${s.left}°`, s.right && `R ${s.right}°`].filter(Boolean).join(', ') || '';
@@ -17,7 +17,10 @@ export function printHtml(d) {
         ${c.woods.map(w => `<tr><td>${chip(w.id)}${esc(w.name)}</td><td>${w.buy.toFixed(1)}</td>${priced ? `<td>${w.cost ? '$' + w.cost.toFixed(0) : ''}</td>` : ''}</tr>`).join('')}
         <tr class="sum"><td>Total</td><td>${c.buy.toFixed(1)}</td>${priced ? `<td>$${c.cost.toFixed(0)}</td>` : ''}</tr></tbody></table>
         <p class="small">Includes ${d.settings.waste}% extra, saw kerf (${l(d.settings.kerf)}) and ${l(d.settings.planing)} for planing.</p>
-        <table><tbody><tr><td>Rows</td><td>${c.layout.rows.length}</td></tr><tr><td>Crosscut slices at</td><td>${l(c.slice)}</td></tr><tr><td>Finished weight</td><td>about ${c.weight.toFixed(1)} lb</td></tr></tbody></table>
+        </div></div>
+    <div class="p-top p-sizes"><div><h2>Sizes to set</h2><table><tbody>${c.used.map(p => `<tr><td>${many ? `Panel ${p.id}: source` : 'Source'} board length</td><td>${l(p.length)}</td></tr><tr><td>${many ? `Panel ${p.id}: source` : 'Source'} board thickness</td><td>${l(p.thick)}</td></tr>`).join('')}
+        <tr><td>End-grain board thickness</td><td>${l(d.settings.thick)}</td></tr><tr><td>Blade kerf</td><td>${l(d.settings.kerf)}</td></tr></tbody></table></div>
+      <div><h2>What you get</h2><table><tbody>${sizes(d, c).map(([k, v]) => `<tr><td>${k}</td><td>${v}</td></tr>`).join('')}<tr><td>Crosscut slices at</td><td>${l(c.slice)}</td></tr><tr><td>Finished weight</td><td>about ${c.weight.toFixed(1)} lb</td></tr></tbody></table>
       </div></div>
     ${c.warnings.length ? `<div class="p-warn"><b>Check first</b>${c.warnings.map(w => `<p>${esc(w.text)}</p>`).join('')}</div>` : ''}
     <h2>Strips to cut${u === 'mm' ? ' (mm)' : ' (inches)'}</h2>
@@ -27,6 +30,8 @@ export function printHtml(d) {
     <p class="small">Thickness is after planing.${angled ? ' Width of an angled strip is at its widest point, before beveling. L and R are the left and right edges as drawn below; positive leans right going down.' : ''}</p>
   </section>
   <section class="p-page">
+    <h2>Edge-grain glue-up</h2><p class="small">Seen from above. White lines are the crosscuts, and pale ends are trimmed off or left over.</p>
+    ${c.used.map(p => `<div class="p-panel p-glue">${many ? `<h3>Panel ${p.id}</h3>` : ''}${glueSvg(d, p, d.settings)}</div>`).join('')}
     <h2>Glue-up order, seen from the end</h2>${angled ? '<p class="small">Widths are along the top face as drawn.</p>' : ''}
     ${c.used.map(p => `<div class="p-panel"><h3>${many ? `Panel ${p.id}: ` : ''}${l(p.width)} wide, ${l(p.thick)} thick, ${l(p.length)} long, ${p.slices} slices</h3>${panelSvg(d, p.index, { labels: true })}</div>`).join('')}
     <div class="p-chart"><div><h2>Row chart</h2>${chartSvg(d, c.layout)}</div>

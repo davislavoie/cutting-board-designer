@@ -19,7 +19,7 @@ Updated 1 Jan 2027. All tests pass. Rules: `CLAUDE.md`. Design and background: `
 
 ## Tests (no Node on the host)
 - Math: `docker run --rm -v "$PWD":/w:ro -w /w node:22-slim npm test`
-- App: `tests/browser/run.sh` (about 2 min; screenshots and PDFs in `/tmp/pw`). `e2e` normal use, `bugs` every bug fixed so far acted out, `fresh` updates and offline, `monkey` random taps that check board, save and link agree (`SEED=12` repeats one, `SEEDS=7,8` picks some). The `e2e` check "hearts after leaving" fails now and then, also before the grooves; not looked into yet. `monkey` reported 2 problems once on 1 Jan 2027 (details not captured) and was clean in the 5 repeats that finished; a sixth timed out loading the page.
+- App: `tests/browser/run.sh` (about 2 min; screenshots and PDFs in `/tmp/pw`). `e2e` normal use, `bugs` every bug fixed so far acted out, `fresh` updates and offline, `monkey` random taps that check board, save and link agree (`SEED=12` repeats one, `SEEDS=7,8` picks some).
 
 ## Decisions
 - Links must always work (CBDJS lost Davis's boards). Checksum in every link, damaged ones are refused with a message, and a frozen link in the tests must never be edited. Adding fields is fine if `normalize()` gives old links a default.
@@ -35,7 +35,10 @@ Updated 1 Jan 2027. All tests pass. Rules: `CLAUDE.md`. Design and background: `
 - The file picker's input must stay on the page while the picker is open (`choose()` in `app.js`): a loose one made Davis's photo do nothing on the iPhone (fixed, confirmed on the phone).
 - Photo corners: never replace the circle during a drag, and `touchstart` on it is canceled, or an iPhone selects text instead. A magnifier (`#loupe`) shows the spot under the finger. Tried in Safari's engine, not yet confirmed on the phone.
 - Photo import (`photo.js`, rebuilt 1 Jan 2027, Davis asked for real edge detection): straighten, take out glare and light slope, find rows, group rows that came from one panel (also turned end for end), average them, then find each panel's cuts and woods. It picks the row direction itself. No block counts anymore; the block grid is only for drawing by hand. Straight cuts only. Glue lines between two strips of the same wood are not seen.
-- Checked on 105 simulated photos of 35 known boards (uneven strips, 1 to 3 panels, good, uneven and dim warm light): under 1% of the area wrong on average, 4 photos over 4%. On Davis's two real photos the rows, panels and cuts came out right, but glare can split one wood into two shades: naming both the same wood joins them. Wood names are a guess. Davis's photos are not in the repo.
+- `tests/browser/photos.mjs` (in `run.sh`) measures it on 140 simulated photos of 35 known boards: under 0.5% of the area wrong on average in any light and with a corner out of frame. On Davis's five real photos the rows came out right. Glare or sapwood can split one wood into two shades: naming both the same wood joins them and the panels. Wood names are a guess. A busy random mosaic gives many different panels and is only roughly right. On steep photos the guessed board length is off, so it has to be typed in. Davis's photos are not in the repo.
+- "A corner is outside the photo" draws the photo smaller so corners can go past its edge; slices that show the missing part fill it in.
+- Sizes (Davis asked, 1 Jan 2027): source board length and thickness, end-grain thickness and kerf are together at the top of the Board tab, with "What you get" under them (also in Cut list and the printout). Typing a source length switches the board from row count to wood length. Sizes show as decimals, kept as typed; Fractions is a choice per device (`style.fractions` in `units.js`), not part of the board.
+- The printout has an edge-grain glue-up drawing with the crosscuts (`glueSvg`).
 - Symmetric (Strips and Rows tabs) mirrors the left or top half onto the other and keeps the size. Mirror (Strips) doubles the width.
 - Prices are left out of links.
 - Not built: angled patterns from a photo, finding the corners by itself, cutting and re-gluing a finished end-grain board.

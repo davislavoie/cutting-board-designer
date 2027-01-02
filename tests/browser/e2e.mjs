@@ -13,7 +13,7 @@ for(const [n,o] of [['phone',phone],['desk',desk]]){
   const p=await mk(o); await p.goto(U); await p.waitForSelector('#view svg');
   // strips
   await p.fill('#strips li:nth-child(1) input','2 1/2'); await p.keyboard.press('Tab'); await p.waitForTimeout(80);
-  ok(/13 3\/4/.test(await stats(p)),n+' width edit '+await stats(p));
+  ok(/13\.75/.test(await stats(p)),n+' width edit '+await stats(p));
   await p.click('#strips li:nth-child(2) .wood'); await p.click('#sheet [data-arg=padauk]');
   await p.click('#strips li:nth-child(3) [data-act=strip]'); await p.click('[data-act=sap][data-arg=l]'); await p.click('[data-act=count][data-arg$="angle|5"]');
   await p.click('[data-act=addPanel]');
@@ -34,7 +34,9 @@ for(const [n,o] of [['phone',phone],['desk',desk]]){
   await p.click('[data-act=preset][data-arg=altturn]'); await p.click('[data-act=mode][data-arg=custom]'); await p.click('.rows li:nth-child(2) [data-act=flip]');
   await p.waitForTimeout(80); {const bb=await p.locator('#view svg').boundingBox(); await p.mouse.click(bb.x+bb.width/2,bb.y+bb.height*.3);} await p.waitForTimeout(80); ok(await p.locator('.rows li.on').count()===1,n+' tap row');
   await p.click('[data-act=size][data-arg=length]'); await p.click('[data-act=size][data-arg=count]');
-  await tab(p,'board'); await p.click('#tools [data-act=juice]'); await p.waitForSelector('[data-len="d.settings.groove"]'); await p.click('[data-act=handles][data-arg=on]'); await p.waitForTimeout(80); ok(await p.locator('#view rect[stroke-dasharray]').count()===2,n+' handle grooves drawn'); await p.screenshot({path:`/w/${n}-groove.png`}); await p.click('[data-act=handleSide][data-arg="1"]'); await p.fill('[data-len="d.settings.groove"]','1/2'); await p.keyboard.press('Enter'); await p.fill('[data-k=name]','Mom’s "<b>board</b>" & co'); await p.keyboard.press('Enter'); await p.waitForTimeout(150);
+  await tab(p,'board'); {const L='[data-len="d.panels.0.length"]',was=await p.inputValue(L); ok(+was>10,n+' source length shown '+was); await p.fill(L,'20.35'); await p.keyboard.press('Enter'); await p.waitForTimeout(80); ok(await p.inputValue(L)==='20.35',n+' decimal kept '+await p.inputValue(L)); ok(/edge-grain board length\s+20\.35/i.test(await p.locator('.facts').innerText()),n+' facts');
+    await p.click('[data-act=numbers][data-arg=frac]'); await p.waitForTimeout(50); ok(/3\/8/.test(await p.locator('[data-len="d.settings.corner"]').inputValue()),n+' fractions'); await p.click('[data-act=numbers][data-arg=dec]'); await p.click('.top [data-act=undo], [data-act=undo]');await p.waitForTimeout(80); ok(await p.inputValue(L)===was,n+' back to rows '+await p.inputValue(L));}
+  await p.click('#tools [data-act=juice]'); await p.waitForSelector('[data-len="d.settings.groove"]'); await p.click('[data-act=handles][data-arg=on]'); await p.waitForTimeout(80); ok(await p.locator('#view rect[stroke-dasharray]').count()===2,n+' handle grooves drawn'); await p.screenshot({path:`/w/${n}-groove.png`}); await p.click('[data-act=handleSide][data-arg="1"]'); await p.fill('[data-len="d.settings.groove"]','1/2'); await p.keyboard.press('Enter'); await p.fill('[data-k=name]','Mom’s "<b>board</b>" & co'); await p.keyboard.press('Enter'); await p.waitForTimeout(150);
   ok(await p.locator('.title b').innerText()==='Mom’s "<b>board</b>" & co',n+' name');
   await p.click('[data-act=units][data-arg=mm]'); await p.click('[data-act=units][data-arg=in]');
   // link: fresh browser gets the same board
@@ -47,7 +49,7 @@ for(const [n,o] of [['phone',phone],['desk',desk]]){
   await tab(q,'board'); await q.fill('[data-k=name]','Fast'); await q.keyboard.press('Enter'); await q.waitForTimeout(20); await q.reload(); await q.waitForSelector('#view svg'); ok(await q.locator('.title b').innerText()==='Fast',n+' quick reload');
   await p.click('[data-act=share]');await p.waitForTimeout(300); ok(await p.locator('text=Link checked').count()===1,n+' share'); await p.click('#sheet [data-act=close]');
   // undo to the start and back
-  for(let i=0;i<70;i++)await p.click('#top [data-act=undo]'); ok(/12 1\/2 x 17/.test(await stats(p)),n+' undo '+await stats(p)); for(let i=0;i<70;i++)await p.click('#top [data-act=redo]'); ok(await face(p)===f1,n+' redo');
+  for(let i=0;i<70;i++)await p.click('#top [data-act=undo]'); ok(/12\.5 x 17/.test(await stats(p)),n+' undo '+await stats(p)); for(let i=0;i<70;i++)await p.click('#top [data-act=redo]'); ok(await face(p)===f1,n+' redo');
   // edge grain
   for(const v of ['three','rotate','three','rotate']){await p.click(`[data-act=view][data-arg=${v}]`);await p.click('[data-act=grain][data-arg=edge]');ok(await p.locator('#view svg polygon, #view svg rect').count()>8,n+' edge '+v);await p.click('[data-act=grain][data-arg=end]')}
   ok(await face(p)===f1,n+' end grain back'); await p.click('[data-act=grain][data-arg=edge]'); ok(/Panel/.test(await stats(p)),n+' edge stats '+await stats(p)); await p.click('[data-act=nextEdge]'); await p.click('[data-act=view][data-arg=three]'); await p.waitForTimeout(150); await p.screenshot({path:`/w/${n}-edge3.png`}); await p.click('[data-act=view][data-arg=three]'); await p.waitForTimeout(100); await p.screenshot({path:`/w/${n}-edge.png`}); await p.click('[data-act=grain][data-arg=end]');

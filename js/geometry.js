@@ -31,6 +31,8 @@ export function panelPolys(panel) {
 export function slicesFrom(length, set) {
   return Math.max(0, Math.floor((length - set.endTrim + set.kerf) / (set.thick + set.flatten + set.kerf) + 1e-6));
 }
+/** What is left of a panel of this length after its last full slice. */
+export const leftOver = (length, set) => { const n = slicesFrom(length, set); return Math.max(0, length - lengthFor(n, set)); };
 /** Panel length needed for n slices. */
 export const lengthFor = (n, set) => (n ? n * (set.thick + set.flatten) + (n - 1) * set.kerf + set.endTrim : 0);
 

@@ -9,7 +9,7 @@ async function run(seed, steps) {
   const c = await b.newContext({ viewport: seed % 2 ? { width: 390, height: 844 } : { width: 1400, height: 900 } }), p = await c.newPage(); p.setDefaultTimeout(600); const log = [], fail = m => { bad++; console.log(`seed ${seed}:`, m, '\n   after:', log.slice(-6).join(' > ')); };
   let err = null; p.on('pageerror', e => { err ??= e.message + ' ' + (e.stack || '').split('\n')[1]; });
   await p.addInitScript(() => { window.print = () => {}; });
-  await p.goto('http://localhost:8000/'); await p.waitForSelector('#strips');
+  await p.goto('http://localhost:8000/', { timeout: 15000 }); await p.waitForSelector('#strips');
   for (let i = 0; i < steps; i++) {
     // Every button and box a person could reach now.
     const all = await p.evaluate(() => { const root = document.querySelector('#sheet').open ? '#sheet' : 'body', skip = /^(pickFile|pickPhoto|reload|png|file|sendLink)$/; return [...document.querySelectorAll(`${root} [data-act], ${root} input, ${root} .grip`)].map((e, i) => { e.dataset.m = i; return { i, act: e.dataset.act || '', arg: e.dataset.arg || '', input: e.matches('input:not([type=range]):not([type=color]):not([readonly])'), range: e.matches('[type=range]'), grip: e.matches('.grip'), path: e.dataset.len || e.dataset.num || e.dataset.txt || 'link', skip: e.disabled || e.matches('[type=color],[readonly]') || skip.test(e.dataset.act || '') || !e.getClientRects().length }; }).filter(x => !x.skip); });

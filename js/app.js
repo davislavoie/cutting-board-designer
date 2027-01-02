@@ -3,14 +3,15 @@ import * as C from './create.js';
 import * as P from './photo.js';
 import * as store from './store.js';
 import { layout, panelWidth, lengthFor } from './geometry.js';
-import { cutList, packStock, rowName, steps } from './cutlist.js';
+import { cutList, packStock, rowName, sizes, steps } from './cutlist.js';
 import { boardSvg, edgeSvg, panelSvg, rowSvg, stockSvg, esc } from './render.js';
-import { parseLen, fmtNum, fmtLen, stepOf } from './units.js';
+import { parseLen, fmtNum, fmtLen, stepOf, style } from './units.js';
 import { dragList, dragging, settle, slideSwap } from './drag.js';
 import { printHtml, bevel } from './print.js';
 
 const $ = s => document.querySelector(s);
 const prefs = { theme: 'auto', view: { three: false, grain: true, lines: false, rotate: false }, ...store.get('prefs', {}) };
+style.fractions = !!prefs.fractions;
 const S = {
   id: null, d: null, idea: true, undo: [], redo: [], tab: 'strips', panel: 0, open: -1, sel: -1,
   sub: 'random', ideas: [], seed: Math.floor(Math.random() * 1e9),
@@ -136,15 +137,24 @@ const btn = (act, icon, label, arg = '', cls = '') => `<button class="icon-btn $
 const seg = (act, opts, val) => `<div class="seg">${opts.map(([k, t]) => `<button data-act="${act}" data-arg="${k}" aria-pressed="${k === val}">${t}</button>`).join('')}</div>`;
 const chips = (act, opts, on) => `<div class="chips">${opts.map(([k, t]) => `<button class="chip-btn" data-act="${act}" data-arg="${k}" aria-pressed="${on(k)}">${t}</button>`).join('')}</div>`;
 /** A length with minus and plus. path: where it lives, starting with d (design), gen, stock or imp. */
-const len = (path, v, label, stepper = true) => `<span class="stepper">${stepper ? `<button data-act="nudge" data-arg="${path}|-1" aria-label="Less ${label}">${ic('minus')}</button>` : ''}<input data-len="${path}" data-k="${path}" value="${esc(f(v))}" aria-label="${label}" autocomplete="off" enterkeyhint="done">${stepper ? `<button data-act="nudge" data-arg="${path}|1" aria-label="More ${label}">${ic('plus')}</button>` : ''}</span>`;
+const len = (path, v, label, stepper = true) => `<span class="stepper">${stepper ? `<button data-act="nudge" data-arg="${path}|-1" aria-label="Less ${label}">${ic('minus')}</button>` : ''}<input data-len="${path}" data-k="${path}" value="${esc(f(v))}" aria-label="${label}" autocomplete="off" enterkeyhint="done"${style.fractions || path.endsWith('.s') ? '' : ' inputmode="decimal"'}>${stepper ? `<button data-act="nudge" data-arg="${path}|1" aria-label="More ${label}">${ic('plus')}</button>` : ''}</span>`;
 const num = (path, v, label, step = 1) => `<span class="stepper"><button data-act="count" data-arg="${path}|${-step}" aria-label="Less ${label}">${ic('minus')}</button><input data-num="${path}" data-k="${path}" value="${v}" inputmode="decimal" aria-label="${label}" autocomplete="off"><button data-act="count" data-arg="${path}|${step}" aria-label="More ${label}">${ic('plus')}</button></span>`;
 const field = (label, control, hint = '') => `<div class="field"><div><label>${label}</label>${hint ? `<small>${hint}</small>` : ''}</div>${control}</div>`;
 const swatch = w => `<i class="swatch" style="background:linear-gradient(135deg, ${w.color} 68%, ${w.sap} 68%)"></i>`;
+function sizeByLength(d) {
+  const c = cutList(d); d.panels.forEach((p, i) => { p.length = Math.max(1, c.panels[i].slices ? lengthFor(c.panels[i].slices, d.settings) : p.length); });
+  if (d.mode === 'custom') { d.mode = 'repeat'; d.seq = C.shortest(d.seq) || d.seq; }
+  d.size = 'length';
+}
+const facts = c => `<div class="card facts">${sizes(S.d, c).map(([k, v]) => `<div><span>${k}</span><b>${v}</b></div>`).join('')}</div>`;
 const at = path => { const k = path.split('.'), last = k.pop(); return { root: k[0], in: o => k.slice(1).reduce((a, x) => a[x], o), last }; };
-const read = path => { const a = at(path); return a.in(a.root === 'd' ? S.d : S[a.root])[a.last]; };
+/** While the rows set the size, a panel is as long as they need. Typing a length turns that around. */
+const byRows = path => S.d.size === 'count' && /^d\.panels\.\d+\.length$/.test(path);
+const sourceLength = i => (S.d.size === 'count' && cutList(S.d).panels[i].length) || S.d.panels[i].length;
+const read = path => { const a = at(path); if (byRows(path)) return sourceLength(+path.split('.')[2]); return a.in(a.root === 'd' ? S.d : S[a.root])[a.last]; };
 function write(path, v) {
   const a = at(path);
-  if (a.root === 'd') return commit(d => { a.in(d)[a.last] = v; });
+  if (a.root === 'd') return commit(d => { if (byRows(path)) sizeByLength(d); a.in(d)[a.last] = v; });
   a.in(S[a.root])[a.last] = v;
   if (a.root === 'gen') { S.gen.width = Math.min(48, Math.max(3, S.gen.width)); S.gen.length = Math.min(72, Math.max(3, S.gen.length)); store.set('gen', S.gen); roll(false); }
   if (a.root === 'stock') { S.stock = cleanStock(S.stock); saveStock(); if (S.sub === 'stock') roll(false); }
@@ -202,17 +212,20 @@ const view = {
   },
 
   board() {
-    const s = S.d.settings, c = cutList(S.d), row = (k, t, h) => field(t, len('d.settings.' + k, s[k], t.toLowerCase()), h);
+    const s = S.d.settings, c = cutList(S.d), many = S.d.panels.length > 1, row = (k, t, h) => field(t, len('d.settings.' + k, s[k], t.toLowerCase()), h), fixed = S.d.size === 'count';
     return `
     <div class="card">${field('Name', `<input class="text" data-txt="d.name" data-k="name" value="${esc(S.d.name)}" maxlength="60" aria-label="Board name">`)}
       ${field('Units', seg('units', [['in', 'Inches'], ['mm', 'mm']], U()))}
-      ${field('Finished size', `<b>${f(c.width)} x ${f(c.length)}${U() === 'mm' ? ' mm' : '"'}</b>`, 'Width comes from the strips, length from the rows')}</div>
-    <h2>Finish</h2><div class="card">${row('thick', 'Board thickness')}${row('corner', 'Corner radius')}</div>
+      ${U() === 'in' ? field('Show sizes as', seg('numbers', [['dec', 'Decimals'], ['frac', 'Fractions']], style.fractions ? 'frac' : 'dec')) : ''}</div>
+    <h2>Sizes</h2><div class="card">${S.d.panels.map((p, i) => { const t = many ? `Panel ${M.letter(i)}: source` : 'Source'; return field(`${t} board length`, len(`d.panels.${i}.length`, sourceLength(i), 'source board length'), i ? '' : fixed ? 'Follows the number of rows until you change it' : 'Sets how many rows you get') + field(`${t} board thickness`, len(`d.panels.${i}.thick`, p.thick, 'source board thickness')); }).join('')}
+      ${row('thick', 'End-grain board thickness')}${row('kerf', 'Blade kerf')}</div>
+    <h2>What you get</h2>${facts(c)}${s.flatten || s.endTrim ? `<p class="note">Counts ${l(s.flatten)} extra on each slice for flattening and ${l(s.endTrim)} for squaring the ends. Change these under Shop allowances.</p>` : ''}
+    <h2>Finish</h2><div class="card">${row('corner', 'Corner radius')}</div>
     <h2>Grooves</h2><div class="card">${s.groove ? row('groove', 'Juice groove width') + row('grooveInset', 'Juice groove from the edge') : ''}
       ${field('Handle grooves', seg('handles', [['off', 'Off'], ['on', 'On']], s.handle ? 'on' : 'off'), 'Finger grips cut into two edges')}
       ${s.handle ? field('Handles in', seg('handleSide', [['0', 'Short edges'], ['1', 'Long edges']], String(s.handleSide))) + row('handle', 'Handle length') + row('handleHeight', 'Handle height') + row('handleDepth', 'Handle depth', 'Dashed on the board: cut in from the side') : ''}
       ${c.routed.problems.map(t => `<p class="note">${t}</p>`).join('')}</div>
-    <h2>Shop allowances</h2><div class="card">${row('kerf', 'Saw kerf')}${row('flatten', 'Flattening', 'Extra on each slice')}${row('endTrim', 'Squaring the ends', 'Extra panel length')}${row('planing', 'Planing', 'Extra lumber thickness')}
+    <h2>Shop allowances</h2><div class="card">${row('flatten', 'Flattening', 'Extra on each slice')}${row('endTrim', 'Squaring the ends', 'Extra panel length')}${row('planing', 'Planing', 'Extra lumber thickness')}
       ${field('Extra lumber, %', num('d.settings.waste', s.waste, 'extra lumber', 5), 'For defects and mistakes')}</div>
     <button class="wide quiet" data-act="woods">Wood colors and prices</button>`;
   },
@@ -247,6 +260,7 @@ const view = {
     <h2>Cut from my wood</h2>${mine ? `${mine.missing.length ? `<p class="warn">Not enough wood for ${mine.missing.length} of ${c.strips.length} strips: ${mine.missing.map(s => s.id).join(', ')}</p>` : `<p class="good">${ic('check')}Your wood covers every strip.</p>`}
       ${mine.boards.map(b => `<div class="card pan">${stockSvg(b, S.d)}<p>${esc(wood(b.wood).name)}, ${f(b.thick)} x ${f(b.width)} x ${l(b.length)}</p></div>`).join('')}` : ''}
     <details ${S.stock.length ? '' : 'open'}><summary>${S.stock.length ? 'Edit my wood' : 'List your boards to check if this fits'}</summary>${stockList()}</details>
+    <h2>Sizes</h2>${facts(c)}
     <h2>Steps</h2><ol class="steps card">${steps(S.d, c).map(([h, t]) => `<li><b>${esc(h)}</b><span>${esc(t)}</span></li>`).join('')}</ol>`;
   },
 };
@@ -460,7 +474,7 @@ const act = {
     });
     S.open = -1;
   },
-  size(k) { commit(d => { if (k === 'length') { const c = cutList(d); d.panels.forEach((p, i) => { p.length = Math.max(1, c.panels[i].slices ? lengthFor(c.panels[i].slices, d.settings) : p.length); }); if (d.mode === 'custom') { d.mode = 'repeat'; d.seq = C.shortest(d.seq) || d.seq; } } else d.count = layout(d).rows.length || 1; d.size = k; }); },
+  size(k) { commit(d => { if (k === 'length') sizeByLength(d); else { d.count = layout(d).rows.length || 1; d.size = k; } }); },
   mode(k) { if (k === S.d.mode) return; commit(d => { if (k === 'custom') { d.seq = layout(d).rows.map(({ p, t, f, s }) => M.row(p, t, f, s)); d.size = 'count'; } else { d.count = d.seq.length; d.seq = C.shortest(d.seq) || d.seq; } d.mode = k; }); S.sel = -1; },
   preset(k) {
     if (k === 'symmetric') { commit(d => { d.seq = M.symmetricRows(d.panels, layout(d).rows); d.mode = 'custom'; d.size = 'count'; }); S.sel = -1; return; }
@@ -487,6 +501,7 @@ const act = {
   juice() { const was = S.d.settings.groove; if (was) S.juice = was; commit(d => { d.settings.groove = was ? 0 : S.juice || 0.5; }); },
   handles(k) { commit(d => { const s = d.settings; s.handle = k === 'on' ? s.handle || 4 : 0; if (k === 'on') s.handleHeight = Math.min(s.handleHeight, Math.max(0.25, s.thick - 0.5)); }); },
   handleSide(k) { commit(d => { d.settings.handleSide = +k; }); },
+  numbers(k) { style.fractions = prefs.fractions = k === 'frac'; store.set('prefs', prefs); render(); },
   units(k) { commit(d => { d.units = k; }); },
   nudge(arg) {
     const [path, by] = arg.split('|'), s = stepOf(U()), v = read(path), signed = path.endsWith('.s');
@@ -498,8 +513,8 @@ const act = {
   sub(k) { S.sub = k; roll(false); render(); },
   roll() { roll(); render(); $('#panel').scrollTop = 0; },
   vary() { S.ideas = Array.from({ length: 12 }, (_, i) => C.vary(S.d, S.gen.woods, S.seed + i * 13 + Date.now() % 1e6)).filter((d, i, a) => !cutList(d).warnings.some(w => w.bad) && pattern(d) !== pattern(S.d) && a.findIndex(o => pattern(o) === pattern(d)) === i); render(); $('#panel').scrollTop = 0; },
-  keep(i) { keepIdea(S.ideas[i]); },
-  idea(i) { useIdea(S.ideas[i]); },
+  keep(i) { if (S.ideas[i]) keepIdea(S.ideas[i]); },       // the list may have just changed under the finger
+  idea(i) { if (S.ideas[i]) useIdea(S.ideas[i]); },
   style(k) { S.gen.style = k; store.set('gen', S.gen); roll(false); render(); },
   genWood(id) { const w = S.gen.woods, i = w.indexOf(id); i < 0 ? w.push(id) : w.length > 1 && w.splice(i, 1); store.set('gen', S.gen); roll(false); render(); },
   lock(k) { S.gen.lock[k] = !S.gen.lock[k]; store.set('gen', S.gen); roll(false); render(); },

@@ -1,5 +1,5 @@
 // From a design to what you actually cut, buy and glue.
-import { edges, layout, lengthFor, facePolys, area, slicesFrom, grooves } from './geometry.js';
+import { edges, layout, lengthFor, facePolys, area, slicesFrom, leftOver, grooves } from './geometry.js';
 import { letter } from './model.js';
 import { fmtLen } from './units.js';
 
@@ -20,7 +20,7 @@ export function cutList(d) {
       return { id: id + (k + 1), panel: i, wood: s.wood, rip, face: s.w, back: r.t - l.t, thick: p.thick, length,
         left: k ? p.strips[k - 1].angle : 0, right: s.angle, sapText: { l: 'sapwood left', r: 'sapwood right', all: 'all sapwood' }[s.sap] || '' };
     });
-    return { id, index: i, used: n > 0, slices: n, spare: d.size === 'length' ? Math.max(0, slicesFrom(p.length, set) - n) : 0, length, thick: p.thick, width: L.widths[i], strips };
+    return { id, index: i, used: n > 0, slices: n, left: d.size === 'length' && n ? leftOver(p.length, set) : 0, spare: d.size === 'length' ? Math.max(0, slicesFrom(p.length, set) - n) : 0, length, thick: p.thick, width: L.widths[i], strips };
   });
   const used = panels.filter(p => p.used), strips = used.flatMap(p => p.strips);
 
@@ -66,6 +66,18 @@ export function cutList(d) {
     slice: set.thick + set.flatten, buy: woods.reduce((a, w) => a + w.buy, 0), cost: woods.reduce((a, w) => a + w.cost, 0) };
 }
 
+/** The sizes before and after crosscutting, as [name, text]. */
+export function sizes(d, c) {
+  const f = v => fmtLen(v, d.units), many = c.used.length > 1, out = [], even = c.used.every(p => Math.abs(p.width - c.width) < 1e-6);
+  const each = (name, v) => { for (const p of c.used) out.push([(many ? `Panel ${p.id}: ` : '') + (many ? name[0].toLowerCase() + name.slice(1) : name), v(p)]); };
+  each('Edge-grain board length', p => f(p.length));
+  out.push(['End-grain board length', f(c.length)]);
+  if (even) out.push(['End- or edge-grain board width', f(c.width)]); else { each('Edge-grain board width', p => f(p.width)); out.push(['End-grain board width', f(c.width)]); }
+  each('End-grain slices', p => p.slices + (p.spare ? ` and ${p.spare} spare` : ''));
+  each('Length left over', p => f(p.left));
+  return out;
+}
+
 export const rowName = r => letter(r.p) + (r.t ? ' turned' : '') + (r.f ? ' flipped' : '') ;
 
 export function steps(d, c) {
@@ -74,7 +86,7 @@ export function steps(d, c) {
   out.push(['Mill the lumber', `Plane to finished thickness: ${c.used.map(p => `${many ? `panel ${p.id} ` : ''}${f(p.thick)}`).join(', ')}. Joint one edge of each board.`]);
   out.push(['Rip the strips', `Cut every strip in the cut list and mark its number on the end.${angled ? ' Angled strips are ripped square first, then beveled. Sizes are at the wide points.' : ''}`]);
   out.push([many ? 'Glue the panels' : 'Glue the panel', `Glue the strips in the order shown, face up as drawn. Let it dry, then scrape and flatten.${angled ? ' Tape the outside faces so angled strips do not slide.' : ''} Take off as little as possible: row height is the panel thickness.`]);
-  out.push(['Crosscut the slices', `Square one end, then cut ${c.used.map(p => `${p.slices} slices${many ? ` from panel ${p.id}` : ''}`).join(', ')} at ${f(c.slice)}. That leaves ${f(set.flatten)} for flattening. Keep the slices in order with the same face up.`]);
+  out.push(['Crosscut the slices', `Square one end, then cut ${c.used.map(p => `${p.slices} slices${many ? ` from panel ${p.id}` : ''}`).join(', ')} at ${f(c.slice)}. ${set.flatten ? `That leaves ${f(set.flatten)} for flattening. ` : ''}Keep the slices in order with the same face up.`]);
   out.push(['Lay out the rows', 'Stand the slices on end and follow the row chart. Turned: rotate it half a turn, end for end, same face up. Flipped: roll it over so the other face is up, ends staying where they are.']);
   out.push(['Glue the board', `Glue the rows, a few at a time if there are many. Finished size about ${f(c.width)} x ${f(c.length)}.`]);
   if (c.layout.trimmed > 0.01) out.push(['Trim the sides', `Cut the uneven sides straight. Finished width is ${f(c.width)}.`]);

@@ -108,8 +108,8 @@ export function randomDesign(base, opts, seed) {
 }
 
 const buildable = d => !cutList(d).warnings.some(w => w.bad);
-/** What makes two designs the same board, whatever they are called. */
-export const pattern = d => JSON.stringify([d.panels, d.seq, d.mode, d.count]);
+/** What makes two designs the same board, whatever they are called. The count means nothing when every row is listed. */
+export const pattern = d => JSON.stringify([d.panels, d.seq, d.mode, d.mode === 'custom' ? 0 : d.count]);
 
 export function gallery(base, opts, seed, n = 12) {
   const out = [], seen = new Set();
