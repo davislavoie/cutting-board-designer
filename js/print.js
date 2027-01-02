@@ -3,7 +3,7 @@ import { cutList, sizes } from './cutlist.js';
 import { panelSvg, glueSvg, chartSvg, esc } from './render.js';
 import { fmtNum, fmtLen } from './units.js';
 
-export const bevel = s => [s.left && `L ${s.left}°`, s.right && `R ${s.right}°`].filter(Boolean).join(', ') || '';
+export const bevel = s => [s.left && `L\u00a0${s.left}°`, s.right && `R\u00a0${s.right}°`].filter(Boolean).join(', ') || '';
 
 export function printHtml(d) {
   const c = cutList(d), u = d.units, set = d.settings, f = v => fmtNum(v, u), l = v => fmtLen(v, u), wood = id => d.woods.find(w => w.id === id);

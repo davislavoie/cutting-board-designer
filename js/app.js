@@ -95,12 +95,12 @@ function saveStock() {
 }
 /** A new board nobody touched isn't worth keeping in the list. */
 function dropBlank(next) { if (S.d && S.idea && S.id !== next && pattern(S.d) === pattern(M.newDesign())) store.remove(S.id); }
-function open(d, id = store.newId(), idea = false) { dropBlank(id); d = withStock(d); S.undo = []; S.redo = []; Object.assign(S, { d, id, idea, panel: 0, open: -1, sel: -1 }); saved(); render(); }
+function open(d, id = store.newId(), idea = false) { S.edge = false; if (S.tab === 'ideas' && S.sub === 'import') S.tab = 'strips'; dropBlank(id); d = withStock(d); S.undo = []; S.redo = []; Object.assign(S, { d, id, idea, panel: 0, open: -1, sel: -1 }); saved(); render(); }
 /** Use an idea. A board you worked on is kept as it was; the idea becomes a new one. */
 const asBoard = d => M.normalize({ ...d, woods: S.d.woods, settings: S.d.settings, units: U() });
 function useIdea(d) {
   const mine = keptBoards().get(pattern(d));
-  S.undo.push(snapshot()); S.redo = [];
+  S.undo.push(snapshot()); S.redo = []; S.edge = false;
   if (mine || !S.idea) S.id = mine || store.newId();
   Object.assign(S, { d: mine ? store.load(mine).d : asBoard(d), idea: !mine, panel: 0, open: -1, sel: -1 });
   saved(); render();
@@ -151,7 +151,7 @@ const at = path => { const k = path.split('.'), last = k.pop(); return { root: k
 /** While the rows set the size, a panel is as long as they need. Typing a length turns that around. */
 const byRows = path => S.d.size === 'count' && /^d\.panels\.\d+\.length$/.test(path);
 const sourceLength = i => (S.d.size === 'count' && cutList(S.d).panels[i].length) || S.d.panels[i].length;
-const read = path => { const a = at(path); if (byRows(path)) return sourceLength(+path.split('.')[2]); return a.in(a.root === 'd' ? S.d : S[a.root])[a.last]; };
+const read = path => { const a = at(path); if (path === 'd.count' && S.d.size === 'length') return layout(S.d).rows.length; if (byRows(path)) return sourceLength(+path.split('.')[2]); return a.in(a.root === 'd' ? S.d : S[a.root])[a.last]; };
 /** How far every other row is shifted. 0 if the rows aren't shifted that way. */
 const stagger = d => {
   const [a, b] = d.seq, even = d.mode === 'custom' || d.seq.length % 2 === 0;
@@ -167,7 +167,7 @@ function shiftRows(v) {
 }
 function write(path, v) {
   const a = at(path);
-  if (a.root === 'd') return commit(d => { if (byRows(path)) sizeByLength(d); a.in(d)[a.last] = v; });
+  if (a.root === 'd') return commit(d => { if (byRows(path)) sizeByLength(d); a.in(d)[a.last] = v; if (path === 'd.count') d.size = 'count'; });
   a.in(S[a.root])[a.last] = v;
   if (a.root === 'gen') { S.gen.width = Math.min(48, Math.max(3, S.gen.width)); S.gen.length = Math.min(72, Math.max(3, S.gen.length)); store.set('gen', S.gen); roll(false); }
   if (a.root === 'stock') { S.stock = cleanStock(S.stock); saveStock(); if (S.sub === 'stock') roll(false); }
@@ -203,8 +203,7 @@ const view = {
   rows() {
     const d = S.d, n = d.panels.length, custom = d.mode === 'custom', L = layout(d);
     return `
-    <div class="card">${field('Size the board by', seg('size', [['count', 'Rows'], ['length', 'Wood length']], d.size))}
-      ${d.size === 'count' ? (custom ? '' : field('Rows', num('d.count', d.count, 'rows'))) : d.panels.map((p, i) => field(`${n > 1 ? `Panel ${M.letter(i)} w` : 'W'}ood length`, len(`d.panels.${i}.length`, p.length, 'wood length'))).join('')}</div>
+    ${custom ? '' : `<div class="card">${field('Rows', num('d.count', read('d.count'), 'rows'), d.size === 'length' ? 'Set by the source board length. Type a number to set it here' : '')}</div>`}
     <div class="card">${field('Shift every other row', len('shift.s', stagger(d), 'shift'), L.trimmed > 0.01 ? `Overhang cut off: ${l(L.trimmed)}, leaving ${l(L.w)} wide` : 'Slides it sideways. The overhang is cut off')}</div>
     <div class="head"><h2>${custom ? 'Every row' : 'Repeating pattern'}</h2>${seg('mode', [['repeat', 'Repeat'], ['custom', 'Each row']], d.mode)}</div>
     <ol class="list rows">${d.seq.map((r, k) => `<li class="${S.sel === k ? 'on' : ''}" data-i="${k}"><div class="line">
@@ -258,7 +257,7 @@ const view = {
   cut() {
     const c = cutList(S.d), many = c.used.length > 1, angled = c.groups.some(g => g.left || g.right);
     const mine = S.stock.length ? packStock(c.strips, S.stock, S.d.settings.kerf) : null;
-    return `<div class="cut-head"><div><h1>${esc(S.d.name)}</h1><p>${l(c.width)} x ${l(c.length)} x ${l(c.thick)}</p></div><button class="main" data-act="print">${ic('print')}Print or PDF</button></div>
+    return `<div class="cut-head"><div><h1>${esc(S.d.name)}</h1><p>${f(c.width)} x ${f(c.length)} x ${l(c.thick)}</p></div><button class="main" data-act="print">${ic('print')}Print or PDF</button></div>
     ${warnings(c)}
     <h2>Strips to cut</h2><div class="card table"><table><thead><tr><th>Qty</th><th>Wood</th><th>Width</th><th>Thick</th><th>Length</th>${angled ? '<th>Bevels</th>' : ''}</tr></thead><tbody>
       ${c.groups.map(g => `<tr><td>${g.qty}</td><td>${swatch(wood(g.wood))}${esc(wood(g.wood).name)}<small>${g.ids.join(' ')}${g.sapText ? ', ' + g.sapText : ''}</small></td><td><b>${f(g.rip)}</b></td><td>${f(g.thick)}</td><td>${f(g.length)}</td>${angled ? `<td>${bevel(g)}</td>` : ''}</tr>`).join('')}</tbody></table></div>
@@ -448,7 +447,7 @@ async function savePng() {
 const strips = d => d.panels[S.panel].strips;
 const move = (a, from, to) => a.splice(to, 0, ...a.splice(from, 1));
 const act = {
-  tab(k) { S.tab = k; if (k === 'ideas') roll(false); render(); $('#panel').scrollTop = 0; },
+  tab(k) { if (!TOAST.querySelector('button')) TOAST.classList.remove('on'); S.tab = k; if (k === 'ideas') roll(false); render(); $('#panel').scrollTop = 0; },
   undo() { step(S.undo, S.redo); }, redo() { step(S.redo, S.undo); },
   menu: menuSheet, boards: boardsSheet, share: shareSheet, woods: woodsSheet, close,
   view(k) { prefs.view[k] = !prefs.view[k]; store.set('prefs', prefs); render(); },
@@ -456,7 +455,9 @@ const act = {
   nextEdge() { S.panel = (S.panel + 1) % S.d.panels.length; S.open = -1; render(); },
   theme(k) { prefs.theme = k; store.set('prefs', prefs); theme(); menuSheet(); },
   panel(k) { S.panel = +k; S.open = -1; render(); },
-  addPanel() { if (S.d.panels.length >= 26) return toast('26 panels is the most.'); commit(d => { const p = M.clone(d.panels[S.panel]); const ids = [...new Set(p.strips.map(s => s.wood))]; if (ids.length > 1) p.strips.forEach(s => { s.wood = ids[(ids.indexOf(s.wood) + 1) % ids.length]; }); d.panels.push(p); if (d.mode === 'repeat') d.seq.push(M.row(d.panels.length - 1)); }); S.panel = S.d.panels.length - 1; S.open = -1; toast(`Panel ${M.letter(S.panel)} added, with the woods swapped. Set its order in Rows.`); },
+  addPanel() { if (S.d.panels.length >= 26) return toast('26 panels is the most.'); commit(d => { const p = M.clone(d.panels[S.panel]); const ids = [...new Set(p.strips.map(s => s.wood))]; if (ids.length > 1) p.strips.forEach(s => { s.wood = ids[(ids.indexOf(s.wood) + 1) % ids.length]; }); d.panels.push(p); 
+    // The first extra panel takes every other row. After that a new one goes at the end of the pattern.
+    if (d.mode === 'repeat') { if (d.panels.length === 2 && d.seq.length <= 2) d.seq = [M.row(0), M.row(1)]; else d.seq.push(M.row(d.panels.length - 1)); } }); S.panel = S.d.panels.length - 1; S.open = -1; toast(`Panel ${M.letter(S.panel)} added, with the woods swapped. ${S.d.mode === 'custom' ? 'Put it in a row in Rows' : S.d.seq.length === 2 ? 'It is every other row' : 'Set its order in Rows'}.`); },
   copyPanel() { commit(d => { d.panels.push(M.clone(d.panels[S.panel])); }); S.panel = S.d.panels.length - 1; toast(`Copied to panel ${M.letter(S.panel)}. Add it in Rows.`); },
   delPanel() { commit(d => M.removePanel(d, S.panel)); toast('Panel deleted', ['Undo', 'undo']); },
   strip(k) { unfold(() => { S.open = S.open === +k ? -1 : +k; }); },
@@ -476,7 +477,6 @@ const act = {
     });
     S.open = -1;
   },
-  size(k) { commit(d => { if (k === 'length') sizeByLength(d); else { d.count = layout(d).rows.length || 1; d.size = k; } }); },
   mode(k) { if (k === S.d.mode) return; commit(d => { if (k === 'custom') { d.seq = layout(d).rows.map(({ p, t, f, s }) => M.row(p, t, f, s)); d.size = 'count'; } else { d.count = d.seq.length; d.seq = C.shortest(d.seq) || d.seq; } d.mode = k; }); S.sel = -1; },
   row(k) { unfold(() => { S.sel = S.sel === +k ? -1 : +k; }); },
   nextPanel(k) { commit(d => { d.seq[k].p = (d.seq[k].p + 1) % d.panels.length; }); },
@@ -506,7 +506,9 @@ const act = {
   style(k) { S.gen.style = k; store.set('gen', S.gen); roll(false); render(); },
   genWood(id) { const w = S.gen.woods, i = w.indexOf(id); i < 0 ? w.push(id) : w.length > 1 && w.splice(i, 1); store.set('gen', S.gen); roll(false); render(); },
   lock(k) { S.gen.lock[k] = !S.gen.lock[k]; store.set('gen', S.gen); roll(false); render(); },
-  addStock() { const z = S.stock.at(-1); S.stock.push(z ? { ...z } : { wood: S.d.panels[0].strips[0].wood, thick: 1.25, width: 6, length: 48, qty: 1 }); saveStock(); roll(false); render(); },
+  addStock() {
+    const z = S.stock.at(-1), next = [...S.d.panels.flatMap(p => p.strips.map(s => s.wood)), ...S.d.woods.map(w => w.id)].find(w => !S.stock.some(x => x.wood === w));
+    S.stock.push(z ? { ...z, wood: next || z.wood } : { wood: S.d.panels[0].strips[0].wood, thick: 1.25, width: 6, length: 48, qty: 1 }); saveStock(); roll(false); render(); },
   delStock(i) { S.stock.splice(i, 1); saveStock(); roll(false); render(); },
   stockWood(i) { pickWood(id => { write(`stock.${i}.wood`, id); }, S.stock[i].wood); },
   brush(i) { S.imp.brush = +i; render(); },
@@ -524,7 +526,7 @@ const act = {
     const m = S.imp, d = m.found ? P.photoToDesign(S.d, { ...m.found, palette: m.palette.map(p => ({ wood: wood(p.wood).id })) }, m.width, m.length) : C.gridToDesign(S.d, { ...m, cells: m.cells.map(c => wood(m.palette[c]?.wood).id) });
     if (!d) return toast('Over 40 different rows. Use fewer rows, or fix stray blocks.');
     useIdea(d); S.idea = false; saved(); act.tab('cut');
-    toast(d.panels.length > 6 ? `This needs ${d.panels.length} different panels. Fix stray ${m.found ? 'strips' : 'blocks'} to bring that down.` : 'Here is how to build it.');
+    toast(d.panels.length > 6 ? `This needs ${d.panels.length} different panels. Fix stray ${m.found ? 'strips' : 'blocks'} to bring that down.` : 'Here is the cut list.');
   },
   pickFile() { choose('.json,application/json', async file => { try { open(withLibrary(M.normalize(JSON.parse(await file.text())))); toast('Opened'); } catch { toast("That file isn't a board."); } }); },
   pickPhoto() { choose('image/*', loadPhoto); },
