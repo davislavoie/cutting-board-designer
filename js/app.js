@@ -196,7 +196,6 @@ const view = {
         </div>` : ''}</li>`;
     }).join('')}</ol>
     <button class="wide" data-act="addStrip">${ic('plus')}Add strip</button>
-    <div class="chips tools">${[['reverse', 'Reverse'], ['shuffle', 'Shuffle'], ['even', 'Same widths'], ['swap', 'Swap woods']].map(([k, t]) => `<button class="chip-btn" data-act="panelTool" data-arg="${k}">${t}</button>`).join('')}</div>
     <button class="wide quiet" data-act="woods">Wood colors and prices</button>`;
   },
 
@@ -467,16 +466,6 @@ const act = {
   copyStrip() { commit(d => strips(d).splice(S.open + 1, 0, M.clone(strips(d)[S.open]))); S.open++; },
   delStrip(k) { if (strips(S.d).length < 2) return; commit(d => strips(d).splice(k, 1)); S.open = afterDelete(S.open, +k); },
   addStrip() { commit(d => { const a = strips(d), z = a.at(-1); a.push(M.strip((a.at(-2) || z).wood, (a.at(-2) || z).w)); }); },
-  panelTool(k) {
-    commit(d => {
-      const p = d.panels[S.panel], a = p.strips;
-      if (k === 'reverse') p.strips = M.mirrored(a);
-      if (k === 'shuffle') { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } if (a.some(s => s.angle)) a.forEach(s => { s.angle = 0; }); }
-      if (k === 'even') { const w = panelWidth(p) / a.length; a.forEach(s => { s.w = w; }); }
-      if (k === 'swap') { const ids = [...new Set(a.map(s => s.wood))]; a.forEach(s => { s.wood = ids[(ids.indexOf(s.wood) + 1) % ids.length]; }); }
-    });
-    S.open = -1;
-  },
   mode(k) { if (k === S.d.mode) return; commit(d => { if (k === 'custom') { d.seq = layout(d).rows.map(({ p, t, f, s }) => M.row(p, t, f, s)); d.size = 'count'; } else { d.count = d.seq.length; d.seq = C.shortest(d.seq) || d.seq; } d.mode = k; }); S.sel = -1; },
   row(k) { unfold(() => { S.sel = S.sel === +k ? -1 : +k; }); },
   nextPanel(k) { commit(d => { d.seq[k].p = (d.seq[k].p + 1) % d.panels.length; }); },

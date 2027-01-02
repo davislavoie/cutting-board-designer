@@ -99,9 +99,6 @@ export function normalize(d) {
 
 export const usedWoods = d => new Set(d.panels.flatMap(p => p.strips.map(s => s.wood)));
 
-/** Angles belong between two strips, so mirroring a panel moves each one to the strip before and changes its sign. */
-export const mirrored = a => [...a].reverse().map((s, i, r) => ({ ...s, angle: i < r.length - 1 ? -r[i + 1].angle || 0 : 0, sap: { l: 'r', r: 'l' }[s.sap] || s.sap }));
-
 /** Remove a panel and keep the rows pointing at the right ones. */
 export function removePanel(d, i) {
   d.panels.splice(i, 1);
