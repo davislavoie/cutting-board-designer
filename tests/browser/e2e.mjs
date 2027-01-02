@@ -15,7 +15,7 @@ for(const [n,o] of [['phone',phone],['desk',desk]]){
   await p.fill('#strips li:nth-child(1) input','2 1/2'); await p.keyboard.press('Tab'); await p.waitForTimeout(80);
   ok(/13\.75/.test(await stats(p)),n+' width edit '+await stats(p));
   await p.click('#strips li:nth-child(2) .wood'); await p.click('#sheet [data-arg=padauk]');
-  await p.click('#strips li:nth-child(3) [data-act=strip]'); await p.click('[data-act=sap][data-arg=l]'); await p.click('[data-act=count][data-arg$="angle|5"]');
+  await p.click('#strips li:nth-child(3) [data-act=strip]'); await p.click('[data-act=count][data-arg$="angle|5"]');
   await p.click('[data-act=addPanel]');
   await p.waitForTimeout(150); await p.locator('#strips li:nth-child(3)').scrollIntoViewIfNeeded(); await p.locator('#strips li:nth-child(1)').scrollIntoViewIfNeeded();
   // drag strip 1 below strip 3

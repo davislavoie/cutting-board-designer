@@ -140,7 +140,7 @@ const chips = (act, opts, on) => `<div class="chips">${opts.map(([k, t]) => `<bu
 const len = (path, v, label, stepper = true) => `<span class="stepper">${stepper ? `<button data-act="nudge" data-arg="${path}|-1" aria-label="Less ${label}">${ic('minus')}</button>` : ''}<input data-len="${path}" data-k="${path}" value="${esc(f(v))}" aria-label="${label}" autocomplete="off" enterkeyhint="done"${style.fractions || path.endsWith('.s') ? '' : ' inputmode="decimal"'}>${stepper ? `<button data-act="nudge" data-arg="${path}|1" aria-label="More ${label}">${ic('plus')}</button>` : ''}</span>`;
 const num = (path, v, label, step = 1) => `<span class="stepper"><button data-act="count" data-arg="${path}|${-step}" aria-label="Less ${label}">${ic('minus')}</button><input data-num="${path}" data-k="${path}" value="${v}" inputmode="decimal" aria-label="${label}" autocomplete="off"><button data-act="count" data-arg="${path}|${step}" aria-label="More ${label}">${ic('plus')}</button></span>`;
 const field = (label, control, hint = '') => `<div class="field"><div><label>${label}</label>${hint ? `<small>${hint}</small>` : ''}</div>${control}</div>`;
-const swatch = w => `<i class="swatch" style="background:linear-gradient(135deg, ${w.color} 68%, ${w.sap} 68%)"></i>`;
+const swatch = w => `<i class="swatch" style="background:${w.color}"></i>`;
 function sizeByLength(d) {
   const c = cutList(d); d.panels.forEach((p, i) => { p.length = Math.max(1, c.panels[i].slices ? lengthFor(c.panels[i].slices, d.settings) : p.length); });
   if (d.mode === 'custom') { d.mode = 'repeat'; d.seq = C.shortest(d.seq) || d.seq; }
@@ -192,8 +192,6 @@ const view = {
         ${len(path + '.w', s.w, 'width')}${btn('strip', on ? 'up' : 'down', 'More for strip ' + (k + 1), k)}</div>
         ${on ? `<div class="more">
           ${last ? '<p class="note">The outside edge of a panel stays square.</p>' : field('Edge angle', `<span class="slide"><input type="range" min="-45" max="45" step="5" data-num="${path}.angle" value="${s.angle}" aria-label="Edge angle">${num(path + '.angle', s.angle, 'angle', 5)}</span>`)}
-          ${field('Sapwood', seg('sap', [['', 'None'], ['l', 'Left'], ['r', 'Right'], ['all', 'All']], s.sap))}
-          ${s.sap === 'l' || s.sap === 'r' ? field('Sapwood amount', `<input type="range" min="0.1" max="0.9" step="0.05" data-num="${path}.sw" value="${s.sw}" aria-label="Sapwood amount">`) : ''}
           <div class="acts"><button data-act="moveStrip" data-arg="-1">${ic('up')}Up</button><button data-act="moveStrip" data-arg="1">${ic('down')}Down</button><button data-act="copyStrip">${ic('copy')}Copy</button><button data-act="delStrip" ${p.strips.length < 2 ? 'disabled' : ''}>${ic('trash')}Delete</button></div>
         </div>` : ''}</li>`;
     }).join('')}</ol>
@@ -316,7 +314,7 @@ function foundView(woods, sizes) {
     p.strips.forEach((s, k) => { const w = s.w * 100; out += `<rect x="${r.t ? 100 - x - w : x}" y="${y}" width="${w}" height="${t}" fill="${wood(q.palette[s.c].wood).color}" data-c="${r.p}:${k}"/>`; x += w; });
     y += t;
   }
-  return `<h2>${q.rows.length} rows from ${real} panel${real > 1 ? 's' : ''}${moved ? ', shifted' : ''}</h2>${moved ? '<p class="note">Some rows are slid sideways, with the overhang cut off. Change how far in Rows after.</p>' : ''}<p class="note">Pick a wood, then tap a strip to change it. If a wood has the wrong name, pick it and tap Change wood. Two shades of one wood, or sapwood? Give both the same name.</p>${woods}
+  return `<h2>${q.rows.length} rows from ${real} panel${real > 1 ? 's' : ''}${moved ? ', shifted' : ''}</h2>${moved ? '<p class="note">Some rows are slid sideways, with the overhang cut off. Change how far in Rows after.</p>' : ''}<p class="note">Pick a wood, then tap a strip to change it. If a wood has the wrong name, pick it and tap Change wood. Two shades of one wood? Give both the same name.</p>${woods}
     <svg id="paint" viewBox="0 0 100 ${h}" style="aspect-ratio:100/${h}">${out}</svg>
     <div class="card">${field('Different woods', num('imp.k', m.k, 'woods'), 'Finds the cuts again')}</div>${sizes}
     <button class="wide" data-act="turnPhoto">${ic('turn')}Rows run the other way</button><button class="wide main" data-act="useGrid">Make the cut list</button>`;
@@ -415,11 +413,11 @@ function sheet(title, body, cls = '') {
 const close = () => $('#sheet').close();
 function pickWood(done, now) {
   picked = done;
-  sheet('Pick a wood', `<div class="woods">${S.d.woods.map(w => `<button data-act="picked" data-arg="${w.id}" aria-pressed="${w.id === now}"><i style="background:linear-gradient(90deg, ${w.color} 78%, ${w.sap} 78%)"></i>${esc(w.name)}</button>`).join('')}</div><button class="wide quiet" data-act="woods">Edit woods</button>`);
+  sheet('Pick a wood', `<div class="woods">${S.d.woods.map(w => `<button data-act="picked" data-arg="${w.id}" aria-pressed="${w.id === now}"><i style="background:${w.color}"></i>${esc(w.name)}</button>`).join('')}</div><button class="wide quiet" data-act="woods">Edit woods</button>`);
 }
 function woodsSheet() {
   const used = new Set([...M.usedWoods(S.d), ...S.stock.map(s => s.wood)]);
-  sheet('Woods', `<p class="note">Heartwood, sapwood, and price per board foot. Prices stay on this device.</p><div class="wood-edit">${S.d.woods.map((w, i) => `<div><input type="color" data-txt="d.woods.${i}.color" value="${w.color}" aria-label="${esc(w.name)} heartwood"><input type="color" data-txt="d.woods.${i}.sap" value="${w.sap}" aria-label="${esc(w.name)} sapwood"><input class="text" data-txt="d.woods.${i}.name" value="${esc(w.name)}" maxlength="40" aria-label="Name"><label>$<input data-num="d.woods.${i}.price" value="${w.price}" inputmode="decimal" aria-label="Price of ${esc(w.name)}"></label>${used.has(w.id) ? '<span class="icon-btn"></span>' : btn('delWood', 'trash', 'Remove ' + esc(w.name), i)}</div>`).join('')}</div>
+  sheet('Woods', `<p class="note">Color and price per board foot. Prices stay on this device.</p><div class="wood-edit">${S.d.woods.map((w, i) => `<div><input type="color" data-txt="d.woods.${i}.color" value="${w.color}" aria-label="${esc(w.name)} color"><input class="text" data-txt="d.woods.${i}.name" value="${esc(w.name)}" maxlength="40" aria-label="Name"><label>$<input data-num="d.woods.${i}.price" value="${w.price}" inputmode="decimal" aria-label="Price of ${esc(w.name)}"></label>${used.has(w.id) ? '<span class="icon-btn"></span>' : btn('delWood', 'trash', 'Remove ' + esc(w.name), i)}</div>`).join('')}</div>
     <button class="wide" data-act="addWood">${ic('plus')}Add a wood</button><div class="acts"><button data-act="saveWoods">Use for new boards</button><button data-act="resetWoods">Reset colors</button></div>`, 'tall');
 }
 function menuSheet() {
@@ -464,9 +462,8 @@ const act = {
   copyPanel() { commit(d => { d.panels.push(M.clone(d.panels[S.panel])); }); S.panel = S.d.panels.length - 1; toast(`Copied to panel ${M.letter(S.panel)}. Add it in Rows.`); },
   delPanel() { commit(d => M.removePanel(d, S.panel)); toast('Panel deleted', ['Undo', 'undo']); },
   strip(k) { S.open = S.open === +k ? -1 : +k; render(); },
-  pickWood(k) { pickWood(id => commit(d => { strips(d)[k].wood = id; }), strips(S.d)[k].wood); },
+  pickWood(k) { pickWood(id => commit(d => { Object.assign(strips(d)[k], { wood: id, sap: '' }); }), strips(S.d)[k].wood); },
   picked(id) { close(); picked(id); },
-  sap(k) { commit(d => { strips(d)[S.open].sap = k; }); },
   moveStrip(by) { const to = S.open + +by; if (to < 0 || to >= strips(S.d).length) return; const from = S.open; commit(d => move(strips(d), from, to)); S.open = to; render(); slideSwap($('#panel .list'), from, to); },
   copyStrip() { commit(d => strips(d).splice(S.open + 1, 0, M.clone(strips(d)[S.open]))); S.open++; },
   delStrip() { commit(d => strips(d).splice(S.open, 1)); S.open = -1; },

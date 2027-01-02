@@ -2,7 +2,7 @@
 
 Design end-grain cutting boards in the browser, see the finished pattern, and print the cut list. Works on phones and computers, offline too.
 
-- Build panels from strips: any wood, width, edge angle and sapwood
+- Build panels from strips: any wood, width and edge angle
 - Combine as many panels as you like, and turn, flip or shift any row
 - Random pattern ideas, with locks for the parts you want to keep
 - List the wood you have: get boards that fit it, with a cutting layout

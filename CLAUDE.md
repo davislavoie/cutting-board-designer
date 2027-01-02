@@ -14,7 +14,7 @@ Read `HANDOFF.md` for the current state and `docs/plan.md` for the design before
   - "wood I have" as input, giving example boards that can be made from it
   - an existing design as input, giving the cut list to make it (no written steps: Davis had them removed)
 - As clean as possible. Phone: tabs along the bottom. Desktop: its own layout. Dark and light mode.
-- Default wood colors that can be changed, and sapwood options.
+- Default wood colors that can be changed. No sapwood options (Davis had them removed).
 - A clean cut list to print or save as PDF, for use in the shop.
 - A saved link must always bring back exactly the same board. Never break old links.
 

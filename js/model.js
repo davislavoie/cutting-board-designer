@@ -44,6 +44,7 @@ const LIMITS = {
 };
 export const MAX = { panels: 40, strips: 80, rows: 120, woods: 60 };
 
+// sap, sw: sapwood edge. No longer offered in the app, but older links have it and must look the same.
 export const strip = (wood, w, angle = 0, sap = '', sw = 0.3) => ({ wood, w, angle, sap, sw });
 export const row = (p = 0, t = false, f = false, s = 0) => ({ p, t, f, s });
 export const letter = i => (i < 26 ? '' : String.fromCharCode(64 + Math.floor(i / 26))) + String.fromCharCode(65 + (i % 26));
