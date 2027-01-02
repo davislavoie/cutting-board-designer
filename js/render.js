@@ -193,7 +193,7 @@ export function glueSvg(d, p, set) {
   const step = set.thick + set.flatten; let x = set.endTrim / 2, cuts = `<rect width="${n(x)}" height="${n(W)}" fill="#fff" fill-opacity=".55"/>`;
   for (let i = 0; i < p.slices; i++) { const a = x, b = x + step; if (step > fs * 1.3) cuts += `<text x="${n((a + b) / 2)}" y="${n(-fs * 0.4)}" font-size="${n(fs * 0.8)}" text-anchor="middle">${i + 1}</text>`; if (!i && set.endTrim) cuts += `<line x1="${n(a)}" x2="${n(a)}" y1="0" y2="${n(W)}" stroke="#fff" stroke-width="${n(fs / 6)}"/>`; if (b < len - 1e-6) cuts += `<rect x="${n(b)}" width="${n(Math.max(Math.min(set.kerf, len - b), fs / 8))}" height="${n(W)}" fill="#fff"/>`; x = b + set.kerf; }
   if (x < len) cuts += `<rect x="${n(x)}" width="${n(len - x)}" height="${n(W)}" fill="#fff" fill-opacity=".55"/>`;
-  out += cuts + `<rect width="${n(len)}" height="${n(W)}" fill="none" stroke="#1a120b" stroke-width="${n(fs / 7)}"/><text x="${n(len / 2)}" y="${n(W + fs * 1.3)}" font-size="${n(fs)}" text-anchor="middle">${fmtLen(len, d.units)} long, ${fmtLen(W, d.units)} wide, ${fmtLen(p.thick, d.units)} thick</text>`;
+  out += cuts + `<rect width="${n(len)}" height="${n(W)}" fill="none" stroke="#1a120b" stroke-width="${n(fs / 7)}"/><text x="${n((len - side) / 2)}" y="${n(W + fs * 1.3)}" font-size="${n(fs)}" text-anchor="middle">${letter(p.index)}: ${fmtNum(len, d.units)} x ${fmtNum(W, d.units)} x ${fmtLen(p.thick, d.units)}</text>`;
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${[-side, -fs * 1.5, len + side + fs * 0.3, W + fs * 3.4].map(n).join(' ')}" role="img" aria-label="Glue-up of panel ${letter(p.index)}">${out}</svg>`;
 }
 
